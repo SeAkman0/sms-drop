@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sms-drop-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+
+  // Zero-log: Workers Logs ve Logpush kapalı.
+  "observability": { "enabled": false },
+  "logpush": false
+}
