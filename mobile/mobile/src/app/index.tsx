@@ -1,14 +1,6 @@
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { text } from '../components/ui';
@@ -41,18 +33,9 @@ export default function RoleSelectScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Image
-          source={require('../../assets/logo.png')}
-          style={styles.logo}
-          resizeMode="contain"
-          accessibilityRole="image"
-          accessibilityLabel="SMS Drop"
-        />
-        <Text style={[text.muted, styles.tagline]}>
-          Bu cihazın rolünü seçin. Mesajlar uçtan uca şifrelenir; sunucu içeriği göremez.
-        </Text>
-      </View>
+      <Text style={[text.muted, styles.tagline]}>
+        Bu cihazın rolünü seçin. Mesajlar uçtan uca şifrelenir; sunucu içeriği göremez.
+      </Text>
 
       <RoleCard
         title="Gönderici"
@@ -119,10 +102,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     justifyContent: 'center',
   },
-  header: { gap: spacing.md, marginBottom: spacing.md, alignItems: 'center' },
-  // logo.png 720x495
-  logo: { width: '72%', aspectRatio: 720 / 495 },
-  tagline: { textAlign: 'center' },
+  tagline: { textAlign: 'center', marginBottom: spacing.md },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
