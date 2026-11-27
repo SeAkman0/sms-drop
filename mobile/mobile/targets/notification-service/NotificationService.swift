@@ -7,7 +7,7 @@ import UserNotifications
 private let appGroup = "group.com.samieren.smsdrop"
 private let secretKeyAccount = "receiver.secretKey"
 
-/// Gelen push'u iPhone üzerinde çözer: bildirimde gönderen + SMS metni görünür.
+/// Gelen push'u iPhone üzerinde çözer: bildirimde gönderen (rehberdeki ad + numara) ve SMS metni görünür.
 /// Şifreli payload ayrıca App Group "inbox" klasörüne bırakılır; uygulama kapalıyken
 /// gelen mesajlar uygulama açıldığında oradan arşive alınır.
 class NotificationService: UNNotificationServiceExtension {
@@ -38,7 +38,9 @@ class NotificationService: UNNotificationServiceExtension {
     saveToInbox(encryptedPayload: encryptedPayload, iv: iv)
 
     if let key = loadSecretKey(), let message = decrypt(encryptedPayload, iv: iv, key: key) {
-      content.title = message.from
+      // Kayıtlı kişide başlık ad, alt başlık numara; değilse başlık numara/gönderen kimliği.
+      content.title = message.name ?? message.from
+      content.subtitle = message.name != nil ? message.from : ""
       content.body = message.body
       content.threadIdentifier = threadKey(message.from)
     }
@@ -54,6 +56,8 @@ class NotificationService: UNNotificationServiceExtension {
 
 private struct RelayMessage {
   let from: String
+  /// Android rehberindeki kişi adı; kayıtlı değilse nil.
+  let name: String?
   let body: String
 }
 
@@ -102,10 +106,11 @@ private func decrypt(_ encryptedPayload: String, iv: String, key: SymmetricKey) 
     let from = json["from"] as? String,
     let body = json["body"] as? String
   {
-    return RelayMessage(from: from, body: body)
+    let name = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    return RelayMessage(from: from, name: name, body: body)
   }
   // v1: ilk sürümdeki düz metin test gönderimleri.
-  return String(data: plaintext, encoding: .utf8).map { RelayMessage(from: "Test", body: $0) }
+  return String(data: plaintext, encoding: .utf8).map { RelayMessage(from: "Test", name: nil, body: $0) }
 }
 
 /// src/utils/messages.ts → threadKey ile aynı kural: Bildirim Merkezi'nde aynı gönderici gruplanır.

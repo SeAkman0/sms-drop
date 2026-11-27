@@ -1,6 +1,9 @@
 export type SmsMessage = {
   id: string;
+  /** Numara ya da "AKBANK" gibi gönderen kimliği; sohbet gruplama buna göre yapılır. */
   from: string;
+  /** Android rehberindeki kişi adı; kayıtlı değilse yok. */
+  name?: string;
   body: string;
   /** SMS'in Android'e ulaştığı zaman (ms). */
   ts: number;
@@ -9,6 +12,8 @@ export type SmsMessage = {
 export type Thread = {
   key: string;
   from: string;
+  /** Sohbetteki en yeni kişi adı (ad değiştiyse güncel olan). */
+  name?: string;
   messages: SmsMessage[];
   last: SmsMessage;
   unread: number;
@@ -17,7 +22,7 @@ export type Thread = {
 const LEGACY_SENDER = 'Test';
 
 /**
- * Çözülmüş payload'ı mesaja dönüştürür. v2: `{v:2,id,from,body,ts}` JSON'u.
+ * Çözülmüş payload'ı mesaja dönüştürür. v2: `{v:2,id,from,name?,body,ts}` JSON'u.
  * v1 (ilk sürümdeki test gönderimleri): düz metin; gönderen "Test" kabul edilir.
  */
 export function parsePayload(plaintext: string, fallback: { id: string; ts: number }): SmsMessage {
@@ -31,12 +36,41 @@ export function parsePayload(plaintext: string, fallback: { id: string; ts: numb
       typeof value.body === 'string' &&
       typeof value.ts === 'number'
     ) {
-      return { id: value.id, from: value.from, body: value.body, ts: value.ts };
+      const message: SmsMessage = { id: value.id, from: value.from, body: value.body, ts: value.ts };
+      if (typeof value.name === 'string' && value.name.trim()) message.name = value.name.trim();
+      return message;
     }
   } catch {
     // JSON değil: v1 düz metin.
   }
   return { id: fallback.id, from: LEGACY_SENDER, body: plaintext, ts: fallback.ts };
+}
+
+function compactSender(from: string): string {
+  return from.trim().replace(/[\s\-().]/g, '');
+}
+
+/** Gönderen bir telefon numarası mı ("AKBANK" gibi alfanümerik başlık değil mi)? */
+export function isPhoneNumber(from: string): boolean {
+  return /^\+?\d+$/.test(compactSender(from));
+}
+
+/** Mesajlardaki en yeni kişi adı; hiçbirinde ad yoksa undefined. Mesajlar zamana göre sıralı olmalı. */
+export function latestName(messages: SmsMessage[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].name) return messages[i].name;
+  }
+  return undefined;
+}
+
+/** Ekranda gösterilecek başlık: kişi adı varsa o, yoksa numara/gönderen kimliği. */
+export function displayName(sender: { name?: string; from: string }): string {
+  return sender.name ?? sender.from;
+}
+
+/** Avatar için baş harf (Türkçe büyük harf kuralıyla: "ilker" → "İ"). */
+export function avatarInitial(title: string): string {
+  return title.trim().charAt(0).toLocaleUpperCase('tr-TR') || '#';
 }
 
 /**
@@ -45,8 +79,8 @@ export function parsePayload(plaintext: string, fallback: { id: string; ts: numb
  * alfanümerik başlıklar (AKBANK, Turkcell) büyük/küçük harf duyarsız eşlenir.
  */
 export function threadKey(from: string): string {
-  const compact = from.trim().replace(/[\s\-().]/g, '');
-  if (/^\+?\d+$/.test(compact)) {
+  const compact = compactSender(from);
+  if (isPhoneNumber(compact)) {
     const digits = compact.replace(/\D/g, '');
     return digits.length > 10 ? digits.slice(-10) : digits;
   }
@@ -99,6 +133,7 @@ export function groupThreads(
     threads.push({
       key,
       from: last.from,
+      name: latestName(sorted),
       messages: sorted,
       last,
       unread: sorted.filter((m) => m.ts > readUntil).length,

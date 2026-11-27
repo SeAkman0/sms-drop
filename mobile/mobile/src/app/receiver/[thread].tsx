@@ -7,7 +7,7 @@ import { text } from '../../components/ui';
 import { deleteThread, markThreadRead, useMessageStore } from '../../state/messageStore';
 import { colors, radius, spacing } from '../../theme';
 import { formatClock, formatDayLabel, isSameDay } from '../../utils/format';
-import { extractOtp, threadKey, type SmsMessage } from '../../utils/messages';
+import { extractOtp, latestName, threadKey, type SmsMessage } from '../../utils/messages';
 
 type Row = { type: 'day'; key: string; ts: number } | { type: 'message'; key: string; message: SmsMessage };
 
@@ -21,6 +21,7 @@ export default function ThreadScreen() {
     [messages, key]
   );
   const last = threadMessages[threadMessages.length - 1];
+  const name = useMemo(() => latestName(threadMessages), [threadMessages]);
 
   useEffect(() => {
     if (last) markThreadRead(key);
@@ -62,7 +63,9 @@ export default function ThreadScreen() {
     <>
       <Stack.Screen
         options={{
-          title: last?.from ?? '',
+          title: name ?? last?.from ?? '',
+          headerTitle: () =>
+            last ? <HeaderTitle thread={key} name={name} from={last.from} /> : null,
           headerRight: () => (
             <Pressable accessibilityRole="button" onPress={confirmDelete} hitSlop={8}>
               <Text style={styles.headerAction}>Sil</Text>
@@ -96,6 +99,27 @@ export default function ThreadScreen() {
         />
       )}
     </>
+  );
+}
+
+/** Kayıtlı kişide üstte ad, altında numara; dokununca kişi profili açılır. */
+function HeaderTitle({ thread, name, from }: { thread: string; name?: string; from: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={name ? `${name}, ${from}. Kişi bilgisi` : `${from}. Kişi bilgisi`}
+      onPress={() => router.push({ pathname: '/contact/[thread]', params: { thread } })}
+      hitSlop={8}
+      style={({ pressed }) => [styles.headerTitle, pressed && styles.headerTitlePressed]}>
+      <Text style={styles.headerName} numberOfLines={1}>
+        {name ?? from}
+      </Text>
+      {name ? (
+        <Text style={styles.headerNumber} numberOfLines={1}>
+          {from}
+        </Text>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -147,6 +171,10 @@ const styles = StyleSheet.create({
   list: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.md, gap: spacing.sm },
   headerAction: { color: colors.danger, fontSize: 16, padding: 4 },
+  headerTitle: { alignItems: 'center', maxWidth: 220 },
+  headerTitlePressed: { opacity: 0.6 },
+  headerName: { color: colors.text, fontSize: 17, fontWeight: '600' },
+  headerNumber: { color: colors.textMuted, fontSize: 12, marginTop: 1 },
   day: {
     alignSelf: 'center',
     color: colors.textMuted,

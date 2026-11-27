@@ -1,6 +1,12 @@
 package expo.modules.smsrelay
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
 import android.util.Base64
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -13,6 +19,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -21,12 +28,68 @@ import javax.crypto.spec.SecretKeySpec
 
 internal class IncomingSms(val from: String, val body: String, val timestamp: Long)
 
+/** Gönderen numarası rehberde kayıtlıysa kişi adını bulur; izin yoksa veya bulunamazsa null. */
+internal object ContactLookup {
+  private const val MAX_NAME_LENGTH = 100
+  private const val NATIONAL_DIGITS = 10
+
+  fun displayName(context: Context, number: String): String? {
+    if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+      return null
+    }
+    // "AKBANK" gibi alfanümerik gönderenler rehberde aranmaz.
+    if (number.any { it.isLetter() } || number.none { it.isDigit() }) return null
+
+    return candidates(context, number).firstNotNullOfOrNull { query(context, it) }
+  }
+
+  /**
+   * PhoneLookup eşleşmesi kayıt biçimine ve cihazın ülke ayarına bağlı: "+90555…" ile gelen SMS,
+   * "0555…" olarak kayıtlı kişiyi bulamayabilir (ya da tersi). Bu yüzden numara birkaç biçimde
+   * denenir; son 10 hane kuralı sohbet gruplamasıyla (threadKey) aynıdır.
+   */
+  private fun candidates(context: Context, number: String): List<String> {
+    val digits = number.filter { it.isDigit() }
+    val list = mutableListOf(number)
+    countryIso(context)?.let { iso ->
+      PhoneNumberUtils.formatNumberToE164(number, iso)?.let { list.add(it) }
+    }
+    if (digits.length >= NATIONAL_DIGITS) {
+      val national = digits.takeLast(NATIONAL_DIGITS)
+      list.add("0$national")
+      list.add(national)
+    }
+    return list.distinct()
+  }
+
+  private fun countryIso(context: Context): String? {
+    val telephony = context.getSystemService(TelephonyManager::class.java)
+    return listOfNotNull(telephony?.simCountryIso, telephony?.networkCountryIso)
+      .firstOrNull { it.isNotBlank() }
+      ?.uppercase(Locale.ROOT)
+  }
+
+  private fun query(context: Context, number: String): String? {
+    val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+    return try {
+      context.contentResolver
+        .query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.take(MAX_NAME_LENGTH)
+    } catch (e: Exception) {
+      null
+    }
+  }
+}
+
 internal object RelayPayload {
   // APNs push'u en fazla 4 KB olabilir; şifreleme + Base64 sonrası güvenli sınır.
   private const val MAX_JSON_BYTES = 2000
   private const val TRUNCATION_SUFFIX = "… [kısaltıldı]"
 
-  fun build(sms: IncomingSms): String {
+  fun build(sms: IncomingSms, name: String?): String {
     val id = UUID.randomUUID().toString()
     var budget = MAX_JSON_BYTES
     while (true) {
@@ -34,6 +97,7 @@ internal object RelayPayload {
         .put("v", 2)
         .put("id", id)
         .put("from", sms.from)
+        .apply { if (name != null) put("name", name) }
         .put("body", truncateUtf8(sms.body, budget))
         .put("ts", sms.timestamp)
         .toString()
@@ -146,7 +210,8 @@ internal object SmsRelay {
   fun relay(context: Context, sms: IncomingSms, allowDirect: Boolean): String {
     val config = SecureConfig.load(context) ?: return "not_configured"
 
-    val (encryptedPayload, iv) = RelayCrypto.encrypt(RelayPayload.build(sms), config.secretKey)
+    val name = ContactLookup.displayName(context, sms.from)
+    val (encryptedPayload, iv) = RelayCrypto.encrypt(RelayPayload.build(sms, name), config.secretKey)
     val requestBody = JSONObject()
       .put("expoPushToken", config.expoPushToken)
       .put("encryptedPayload", encryptedPayload)

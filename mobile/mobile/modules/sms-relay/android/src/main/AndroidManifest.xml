@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.RECEIVE_SMS" />
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Gönderen rehberde kayıtlıysa adı şifreli payload'a eklenir; isteğe bağlı. -->
+  <uses-permission android:name="android.permission.READ_CONTACTS" />
 
   <application>
     <!-- Manifest'te kayıtlı olduğu için uygulama kapalıyken de SMS_RECEIVED yayınını alır. -->

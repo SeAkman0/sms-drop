@@ -149,12 +149,17 @@ function describeResult(result: string | null): { label: string; tone: 'success'
 
 function PairedView({ onReset }: { onReset: () => void }) {
   const [smsGranted, setSmsGranted] = useState<boolean | null>(null);
+  const [contactsGranted, setContactsGranted] = useState<boolean | null>(null);
   const [status, setStatus] = useState<RelayStatus | null>(null);
   const [testing, setTesting] = useState(false);
 
   const refresh = useCallback(() => {
     PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS).then(setSmsGranted, () =>
       setSmsGranted(false)
+    );
+    PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_CONTACTS).then(
+      setContactsGranted,
+      () => setContactsGranted(false)
     );
     Promise.resolve(SmsRelay?.getStatus() ?? null).then(setStatus);
   }, []);
@@ -169,6 +174,12 @@ function PairedView({ onReset }: { onReset: () => void }) {
 
   const requestSms = async () => {
     const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS);
+    if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) Linking.openSettings();
+    refresh();
+  };
+
+  const requestContacts = async () => {
+    const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_CONTACTS);
     if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) Linking.openSettings();
     refresh();
   };
@@ -227,6 +238,20 @@ function PairedView({ onReset }: { onReset: () => void }) {
           />
           {smsGranted === false ? (
             <Button title="SMS İzni Ver" onPress={requestSms} />
+          ) : null}
+          <StatusRow
+            label="Rehber izni"
+            value={contactsGranted === null ? '…' : contactsGranted ? 'Verildi' : 'Verilmedi'}
+            tone={contactsGranted ? 'success' : 'muted'}
+          />
+          {contactsGranted === false ? (
+            <>
+              <Text style={text.muted}>
+                İsteğe bağlı. Gönderen rehberde kayıtlıysa adı bu telefonda bulunur ve mesajla
+                birlikte şifrelenir; sunucuya açık gitmez.
+              </Text>
+              <Button title="Rehber İzni Ver" variant="secondary" onPress={requestContacts} />
+            </>
           ) : null}
           <StatusRow
             label="Son iletim"

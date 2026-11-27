@@ -7,7 +7,7 @@ import { deleteThread, useMessageStore } from '../../state/messageStore';
 import { useReceiverSync } from '../../state/useReceiverSync';
 import { colors, spacing } from '../../theme';
 import { formatListTime } from '../../utils/format';
-import { groupThreads, type Thread } from '../../utils/messages';
+import { avatarInitial, displayName, groupThreads, type Thread } from '../../utils/messages';
 
 export default function ThreadListScreen() {
   useReceiverSync();
@@ -55,9 +55,10 @@ export default function ThreadListScreen() {
 
 function ThreadRow({ thread }: { thread: Thread }) {
   const unread = thread.unread > 0;
+  const title = displayName(thread);
 
   const confirmDelete = () => {
-    Alert.alert(thread.from, 'Bu sohbetteki tüm mesajlar bu cihazdan silinsin mi?', [
+    Alert.alert(title, 'Bu sohbetteki tüm mesajlar bu cihazdan silinsin mi?', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Sil', style: 'destructive', onPress: () => deleteThread(thread.key) },
     ]);
@@ -70,12 +71,12 @@ function ThreadRow({ thread }: { thread: Thread }) {
       onLongPress={confirmDelete}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{thread.from.trim().charAt(0).toUpperCase() || '#'}</Text>
+        <Text style={styles.avatarText}>{avatarInitial(title)}</Text>
       </View>
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
           <Text style={[styles.from, unread && styles.fromUnread]} numberOfLines={1}>
-            {thread.from}
+            {title}
           </Text>
           <Text style={[styles.time, unread && styles.timeUnread]}>
             {formatListTime(thread.last.ts)}

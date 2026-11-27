@@ -1,6 +1,8 @@
 import {
+  displayName,
   extractOtp,
   groupThreads,
+  isPhoneNumber,
   mergeMessages,
   parsePayload,
   threadKey,
@@ -25,6 +27,31 @@ describe('parsePayload', () => {
       body: 'Kod: 1234',
       ts: 5,
     });
+  });
+
+  it('rehberdeki kişi adını numarayla birlikte alır', () => {
+    const payload = JSON.stringify({
+      v: 2,
+      id: 'a2',
+      from: '+905551112233',
+      name: ' Ahmet Yılmaz ',
+      body: 'Selam',
+      ts: 6,
+    });
+    expect(parsePayload(payload, fallback)).toEqual({
+      id: 'a2',
+      from: '+905551112233',
+      name: 'Ahmet Yılmaz',
+      body: 'Selam',
+      ts: 6,
+    });
+  });
+
+  it('boş ya da metin olmayan adı yok sayar', () => {
+    for (const name of ['', '   ', 42, null]) {
+      const payload = JSON.stringify({ v: 2, id: 'a3', from: '5551112233', name, body: 'x', ts: 7 });
+      expect(parsePayload(payload, fallback)).not.toHaveProperty('name');
+    }
   });
 
   it('v1 düz metni "Test" göndericili mesaja çevirir', () => {
@@ -57,6 +84,15 @@ describe('threadKey', () => {
 
   it('kısa servis numaralarını korur', () => {
     expect(threadKey('3333')).toBe('3333');
+  });
+});
+
+describe('isPhoneNumber', () => {
+  it('numaraları alfanümerik başlıklardan ayırır', () => {
+    expect(isPhoneNumber('+90 (555) 111-22-33')).toBe(true);
+    expect(isPhoneNumber('3333')).toBe(true);
+    expect(isPhoneNumber('AKBANK')).toBe(false);
+    expect(isPhoneNumber('SMS Drop Test')).toBe(false);
   });
 });
 
@@ -105,6 +141,28 @@ describe('groupThreads', () => {
     expect(threads[0].key).toBe(threadKey('AKBANK'));
     expect(threads[0].messages.map((m) => m.id)).toEqual(['1', '3']);
     expect(threads[1].messages.map((m) => m.id)).toEqual(['4', '2']);
+  });
+
+  it('sohbete en yeni kişi adını verir, adsız eski mesajlar sohbeti bölmez', () => {
+    const [thread] = groupThreads(
+      [
+        msg('1', '05551112233', 10),
+        { ...msg('2', '+905551112233', 20), name: 'Ahmet' },
+        { ...msg('3', '+905551112233', 30), name: 'Ahmet Yılmaz' },
+        msg('4', '+905551112233', 40),
+      ],
+      {}
+    );
+    expect(thread.messages).toHaveLength(4);
+    expect(thread.name).toBe('Ahmet Yılmaz');
+    expect(thread.from).toBe('+905551112233');
+    expect(displayName(thread)).toBe('Ahmet Yılmaz');
+  });
+
+  it('adı olmayan sohbette numarayı gösterir', () => {
+    const [thread] = groupThreads([msg('1', 'AKBANK', 10)], {});
+    expect(thread.name).toBeUndefined();
+    expect(displayName(thread)).toBe('AKBANK');
   });
 
   it('son okunma zamanından sonraki mesajları okunmamış sayar', () => {

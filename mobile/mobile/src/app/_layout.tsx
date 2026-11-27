@@ -55,6 +55,7 @@ export default function RootLayout() {
           options={{ title: 'Mesajlar', headerRight: ReceiverHeaderLinks, headerBackVisible: false }}
         />
         <Stack.Screen name="receiver/[thread]" options={{ title: '', headerBackTitle: 'Mesajlar' }} />
+        <Stack.Screen name="contact/[thread]" options={{ title: 'Kişi', presentation: 'modal' }} />
         <Stack.Screen name="pairing" options={{ title: 'Eşleştirme', presentation: 'modal' }} />
         <Stack.Screen name="settings" options={{ title: 'Ayarlar', presentation: 'modal' }} />
       </Stack>

@@ -193,18 +193,21 @@ Anahtar bir telefondan diğerine **yalnızca ışıkla, kamera üzerinden** akta
 ### Şifrelenen içerik (payload v2)
 
 ```json
-{ "v": 2, "id": "3f2c…-uuid", "from": "AKBANK", "body": "Doğrulama kodunuz: 482913", "ts": 1764000000000 }
+{ "v": 2, "id": "3f2c…-uuid", "from": "+905551112233", "name": "Ahmet Yılmaz", "body": "Akşam görüşelim", "ts": 1764000000000 }
 ```
 
 | Alan | Anlamı |
 |---|---|
 | `v` | Payload sürümü. Şu an `2`. |
 | `id` | Rastgele UUID. Aynı mesajın arşive iki kez eklenmesini önler. |
-| `from` | Gönderen (numara ya da "AKBANK" gibi başlık). |
+| `from` | Gönderen (numara ya da "AKBANK" gibi başlık). Sohbet gruplama buna göre yapılır. |
+| `name` | **İsteğe bağlı.** Gönderen Android rehberinde kayıtlıysa kişi adı. Kayıtlı değilse, rehber izni yoksa ya da gönderen alfanümerikse alan hiç bulunmaz. |
 | `body` | SMS'in tamamı (çok parçalılar birleştirilmiş). |
 | `ts` | SMS'in Android'e ulaştığı zaman (ms). |
 
-`from`, `body` ve `ts` **şifreli içeriğin içindedir.** Sunucular göndereni de göremez.
+`name` sonradan eklenen isteğe bağlı bir alan olduğu için sürüm `2` olarak kaldı: eski iPhone sürümleri bu alanı yok sayıp numarayı gösterir, eski Android sürümleri alanı hiç göndermez.
+
+`from`, `name`, `body` ve `ts` **şifreli içeriğin içindedir.** Sunucular göndereni ve rehberdeki kişi adını da göremez.
 
 **Boyut sınırı.** Şifrelenmeden önceki JSON en fazla **2000 byte** olabilir. Hesap şöyle:
 
@@ -276,14 +279,14 @@ flowchart TD
     K -- Hayır --> FB["Yedek metin: 'Yeni SMS / Görüntülemek için dokun'"]
     K -- Evet --> G{AES-GCM tag<br/>doğrulandı mı?}
     G -- Hayır --> FB
-    G -- Evet --> OK[Başlık = gönderen<br/>Metin = SMS<br/>threadIdentifier = gönderen anahtarı]
+    G -- Evet --> OK[Başlık = kişi adı ya da gönderen<br/>Alt başlık = numara, ad varsa<br/>Metin = SMS<br/>threadIdentifier = gönderen anahtarı]
 ```
 
 1. Expo, push'taki `data` alanını APNs yükünde `userInfo["body"]` altına koyar. Eklenti `encryptedPayload` ve `iv`'yi oradan alır.
 2. Şifreli paket (çözülmüş hâli **değil**) App Group'taki `inbox/<UUID>.json` dosyasına yazılır.
 3. Anahtar Keychain'den okunur: `kSecAttrAccount = "receiver.secretKey"`, `kSecAttrAccessGroup = "group.com.samieren.smsdrop"`. Değer Base64 çözüldüğünde 32 byte olmalıdır.
 4. Son 16 byte tag, geri kalanı şifreli metindir. `AES.GCM.open` tag'i doğrulayamazsa mesaj **reddedilir**.
-5. Çıkan JSON `v: 2` ise başlık `from`, metin `body` olur. Bildirimler, Bildirim Merkezi'nde aynı göndericiye göre gruplanır.
+5. Çıkan JSON `v: 2` ise metin `body` olur. Pakette `name` varsa başlık kişi adı, alt başlık numara (`from`); yoksa başlık `from` olur. Bildirimler, Bildirim Merkezi'nde numaraya göre gruplanır.
 6. iOS eklentiye kısa bir süre tanır. Süre dolarsa (`serviceExtensionTimeWillExpire`) o ana kadarki içerik gösterilir.
 
 ```swift
@@ -312,6 +315,8 @@ Her pakette şu adımlar izlenir:
 2. `id`'ye göre tekrar kontrolü yapılır. Aynı mesaj birden fazla yoldan gelse de arşive bir kez girer.
 3. Mesaj göndericiye göre sohbete eklenir ve arşiv şifrelenip diske yazılır.
 4. İşlenen inbox dosyaları silinir.
+
+**Kişi adı ve profil:** Sohbet listesinde ve sohbet başlığında, sohbetteki **en yeni** mesajın kişi adı gösterilir; ad yoksa numara. Sohbet başlığında ad varsa altında numara da yazar. Başlığa dokununca **kişi profili** açılır: büyük avatar, ad, altında numara, mesaj sayısı, ilk ve son mesaj tarihi; numaralarda **Numarayı Kopyala** ve **Ara**, her durumda **Sohbeti Sil**. Sohbetler numaraya göre gruplandığı için kişinin adı değişse de sohbet bölünmez; adsız eski mesajlar aynı sohbette kalır.
 
 ```ts
 export function decryptMessage(encryptedPayload: string, iv: string, secretKey: string): string {
@@ -416,7 +421,7 @@ flowchart TD
     R[SMS_RECEIVED yayını] --> M[Parçalar gönderene göre birleştirilir]
     M --> C{Eşleşme var mı?}
     C -- Hayır --> NC[Durum: not_configured]
-    C -- Evet --> E[Payload üretilir ve şifrelenir]
+    C -- Evet --> E[Numara rehberde aranır<br/>Payload üretilir ve şifrelenir]
     E --> B{Yayının ilk 4 sn'si<br/>içinde mi?}
     B -- Hayır --> Q[WorkManager kuyruğu]
     B -- Evet --> S[POST /relay<br/>4 sn bağlantı + 4 sn okuma]
@@ -429,6 +434,7 @@ flowchart TD
 ```
 
 - **Uygulama kapalıyken çalışma:** `SmsReceiver` manifest'te kayıtlıdır (`priority=999`, yalnızca `BROADCAST_SMS` izinli sistem gönderebilir). Android, uygulama kapalı olsa da bu alıcıyı uyandırır. JS motoru hiç çalışmaz; her şey Kotlin tarafında olur.
+- **Rehber araması:** `READ_CONTACTS` izni verilmişse gönderen numarası `ContactsContract.PhoneLookup` ile rehberde aranır. Android'in eşleştirmesi kayıt biçimine ve cihazın ülke ayarına bağlı olduğundan (ör. `+90555…` ile gelen SMS, `0555…` olarak kayıtlı kişiyi bulamayabilir) numara sırayla şu biçimlerde denenir: olduğu gibi, SIM ülkesine göre uluslararası biçim (`+90…`), `0` + son 10 hane, son 10 hane. Kişi bulunursa adı (en fazla 100 karakter) payload'a `name` olarak eklenir. İzin isteğe bağlıdır; verilmezse ya da gönderen "AKBANK" gibi harf içeriyorsa arama yapılmaz. Kişi adı Android'de **hiçbir yere kaydedilmez**, yalnızca o mesajın şifreli paketine girer (`Relay.kt → ContactLookup`).
 - **Zaman bütçesi:** Yayın alıcıları kısa süre çalışabildiği için `goAsync()` kullanılır. İlk 4 saniye içinde doğrudan gönderim denenir; süre aşılırsa kalan mesajlar doğrudan kuyruğa yazılır.
 - **Geçici hatalar** (yeniden denenir): Ağ hatası, ya da 5xx yanıtla gelen `upstream_error`, `internal_error`, `MessageRateExceeded`.
 - **Kalıcı hatalar** (denenmez): `DeviceNotRegistered`, `invalid_token` vb. Gönderici ekranında durum olarak görünür; `DeviceNotRegistered` genelde iPhone'da uygulamanın silindiğini, yeniden eşleştirme gerektiğini gösterir.
@@ -556,6 +562,9 @@ Hayır. Sistemde hiçbir sunucu tarafı veritabanı yoktur. Mesajlar yalnızca i
 **Aradaki biri mesajı değiştirebilir veya sahte mesaj gönderebilir mi?**
 Anahtarı bilmeyen biri değiştiremez ve sahte mesaj üretemez. AES-GCM'in doğrulama etiketi tutmayan her mesaj **reddedilir**. Push token'ınızı ele geçiren biri iPhone'unuza bildirim gönderebilir, ama anahtar olmadan bu bildirim çözülemez ve sohbete eklenmez. Bunu da engellemek için Expo erişim token'ı kullanılabilir (bkz. [Bölüm 11](#11-cloudflare-worker)).
 
+**Rehberimdeki kişi adları sunucuya gider mi?**
+Açık hâlde hayır. Ad yalnızca SMS geldiğinde ve yalnızca o gönderen için rehberde aranır, mesajla birlikte **aynı şifreli paketin içine** konur. Rehberin tamamı hiçbir yere gönderilmez ve Android'de ayrıca saklanmaz. Rehber iznini vermezseniz sistem numarayla çalışmaya devam eder.
+
 **Eski bir şifreli paketi tekrar gönderirlerse (replay)?**
 Paket gerçek olduğu için çözülür, ama içindeki `id` arşivde zaten varsa **ikinci kez eklenmez**. Mesajı arşivden sildiyseniz, aynı paket yeniden gönderilirse tekrar görünebilir. Sistem mesajların tazeliğini ayrıca doğrulamaz.
 
@@ -607,6 +616,7 @@ sms-drop/
     │   │   ├── sender.tsx          #     Gönderici (Android): QR tarama, durum, test
     │   │   ├── receiver/index.tsx  #     sohbet listesi (iPhone)
     │   │   ├── receiver/[thread].tsx #   sohbet ekranı, kod kopyalama
+    │   │   ├── contact/[thread].tsx #    kişi profili (ad, numara, ara/kopyala/sil)
     │   │   ├── pairing.tsx         #     eşleştirme QR'ı
     │   │   └── settings.tsx        #     rol sıfırlama, tüm mesajları silme
     │   ├── components/ui.tsx       #   ortak arayüz bileşenleri
@@ -682,7 +692,8 @@ npx eas-cli@latest build --platform android --profile development   # dev client
 
 - `preview` profili, kodu içine gömülü ve doğrudan kurulabilen bir **APK** üretir. Günlük kullanım için bu önerilir.
 - Derleme bitince EAS sayfasındaki QR kodu ya da APK linkiyle telefona indirip kurun.
-- Kurulumdan sonra: **Gönderici** → kamera ve SMS izinleri → **Pil Optimizasyonunu Kapat** → iPhone'daki QR'ı okutun.
+- Kurulumdan sonra: **Gönderici** → kamera ve SMS izinleri → (isteğe bağlı) **Rehber İzni Ver** → **Pil Optimizasyonunu Kapat** → iPhone'daki QR'ı okutun.
+- Aynı EAS imzasıyla derlenen yeni bir APK, eskisinin **üzerine güncelleme** olarak kurulur; eşleşme korunur.
 
 ### iPhone (Xcode + TestFlight)
 
@@ -748,6 +759,7 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 2. iPhone'da bildirim başlığında **SMS Drop Test**, metinde test mesajı görünmeli.
 3. Bildirime dokununca ilgili sohbet açılmalı, kod kopyalanabilmeli.
 4. iPhone uygulaması kapalıyken bir test daha gönderin; uygulama açılınca mesaj sohbete eklenmiş olmalı.
+5. Rehberde kayıtlı bir kişiden SMS gelince bildirim başlığında ad, alt başlıkta numara görünmeli. Sohbet başlığına dokununca kişi profili açılmalı.
 
 ---
 
