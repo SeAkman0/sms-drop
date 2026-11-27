@@ -3,7 +3,7 @@
 Android telefona gelen SMS'leri (doğrulama kodları dahil) **uçtan uca şifreli** olarak iPhone'a aktaran, kişisel kullanım için tasarlanmış bir sistem.
 
 - **Gönderici (Android, SIM takılı):** Gelen her SMS'i göndereni ve tüm içeriğiyle telefonda şifreler ve iletir. Uygulama kapalıyken de çalışır.
-- **Alıcı (iPhone):** Şifreyi **yalnızca kendi içinde** çözer. Bildirimde gönderen ve mesaj görünür; uygulamada mesajlar SMS uygulaması gibi göndericiye göre sohbetlere ayrılır.
+- **Alıcı (iPhone):** Şifreyi **yalnızca kendi içinde** çözer. Bildirimde gönderen ve mesaj görünür; uygulamada mesajlar SMS uygulaması gibi göndericiye göre sohbetlere ayrılır, doğrulama kodları tek dokunuşla kopyalanır.
 - **Sunucu (Cloudflare Worker):** Şifreli paketi Expo'nun push servisine iletir. **Veritabanı yok, log yok, mesajı okuyamaz.**
 
 > **Kısaca:** Şifreleme anahtarı yalnızca iki telefonunuzda bulunur ve internetten hiç geçmez. Aradaki bütün sunucular (Cloudflare, Expo, Apple) mesajın yalnızca şifreli hâlini görür.
@@ -13,16 +13,23 @@ Android telefona gelen SMS'leri (doğrulama kodları dahil) **uçtan uca şifrel
 ## İçindekiler
 
 1. [Sistem nasıl çalışır?](#1-sistem-nasıl-çalışır)
-2. [Eşleştirme](#2-eşleştirme)
-3. [Şifreleme](#3-şifreleme)
-4. [Şifre çözme](#4-şifre-çözme)
-5. [Veriler nerede tutulur, nerede tutulmaz?](#5-veriler-nerede-tutulur-nerede-tutulmaz)
-6. [Cloudflare Worker](#6-cloudflare-worker)
-7. [Kullanım limitleri](#7-kullanım-limitleri)
-8. [Güvenlik SSS](#8-güvenlik-sss)
-9. [Bilinen sınırlar](#9-bilinen-sınırlar)
-10. [Proje yapısı](#10-proje-yapısı)
-11. [Kurulum ve geliştirme](#11-kurulum-ve-geliştirme)
+2. [Bileşenler](#2-bileşenler)
+3. [Tehdit modeli](#3-tehdit-modeli)
+4. [Anahtarlar](#4-anahtarlar)
+5. [Eşleştirme](#5-eşleştirme)
+6. [Şifreleme](#6-şifreleme)
+7. [Şifre çözme](#7-şifre-çözme)
+8. [Cihazda saklama](#8-cihazda-saklama)
+9. [Veriler nerede tutulur, nerede tutulmaz?](#9-veriler-nerede-tutulur-nerede-tutulmaz)
+10. [Android iletim hattı](#10-android-iletim-hattı)
+11. [Cloudflare Worker](#11-cloudflare-worker)
+12. [Kullanım limitleri](#12-kullanım-limitleri)
+13. [Güvenlik SSS](#13-güvenlik-sss)
+14. [Bilinen sınırlar](#14-bilinen-sınırlar)
+15. [Proje yapısı](#15-proje-yapısı)
+16. [Kurulum ve dağıtım](#16-kurulum-ve-dağıtım)
+17. [Testler ve kontroller](#17-testler-ve-kontroller)
+18. [Sorun giderme](#18-sorun-giderme)
 
 ---
 
@@ -40,12 +47,12 @@ sequenceDiagram
     participant I as iPhone<br/>Uygulama
 
     SMS->>A: "Doğrulama kodunuz: 482913"
-    Note over A: SmsReceiver yakalar (uygulama kapalı olsa bile)<br/>{gönderen, metin, saat} → AES-256-GCM ile şifreler
+    Note over A: SmsReceiver yakalar (uygulama kapalı olsa bile)<br/>{v, id, gönderen, metin, saat} → AES-256-GCM ile şifreler
     A->>W: POST /relay {expoPushToken, encryptedPayload, iv}
-    Note over W: Doğrular, hiçbir şey kaydetmez
-    W->>E: Push isteği (şifreli veri)
+    Note over W: Biçimi doğrular, hiçbir şey kaydetmez
+    W->>E: Push isteği (şifreli veri + sabit yedek metin)
     E->>APNs: Push
-    APNs->>N: Push (şifreli veri)
+    APNs->>N: Push (mutable-content: 1)
     Note over N: Anahtarı Keychain'den okur, şifreyi çözer<br/>Başlık = "AKBANK", metin = SMS
     N-->>I: Şifreli kopyayı App Group "inbox"a bırakır
     Note over I: Açılınca inbox'ı okur, çözer,<br/>sohbetlere ekler (cihazda şifreli arşiv)
@@ -53,7 +60,7 @@ sequenceDiagram
 
 Adım adım:
 
-1. **SMS gelir.** Android'deki `SmsReceiver`, sistemin `SMS_RECEIVED` yayınını alır. Bu alıcı manifest'te kayıtlı olduğu için uygulama kapalıyken bile Android onu uyandırır. Çok parçalı (uzun) SMS'ler tek mesajda birleştirilir.
+1. **SMS gelir.** Android'deki `SmsReceiver`, sistemin `SMS_RECEIVED` yayınını alır. Bu alıcı manifest'te kayıtlı olduğu için uygulama kapalıyken bile Android onu uyandırır. Çok parçalı (uzun) SMS'ler gönderene göre birleştirilip tek mesaj yapılır.
 2. **Telefonda şifrelenir.** `{v, id, from, body, ts}` JSON'u, eşleştirmede alınan 256 bit anahtarla AES-256-GCM kullanılarak şifrelenir.
 3. **Worker'a gönderilir.** Telefondan çıkan tek şey `push token + şifreli veri + IV`'dir. İnternet yoksa şifreli paket kuyruğa alınır ve bağlantı gelince gönderilir.
 4. **Worker iletir.** Biçimi doğrular ve paketi Expo Push API'ye aktarır. Hiçbir şey kaydetmez.
@@ -63,40 +70,125 @@ Adım adım:
 
 ---
 
-## 2. Eşleştirme
+## 2. Bileşenler
 
-Eşleştirme, iki telefonun aynı gizli anahtarı **internet kullanmadan** paylaşmasını sağlar.
+| Bileşen | Teknoloji | Görev | Kaynak |
+|---|---|---|---|
+| Gönderici uygulaması | Expo (React Native) + Kotlin native modül | SMS yakalama, şifreleme, iletim, yeniden deneme | `mobile/mobile/modules/sms-relay` |
+| Alıcı uygulaması | Expo (React Native) | Eşleştirme QR'ı, sohbetler, şifreli arşiv | `mobile/mobile/src` |
+| Bildirim eklentisi | Swift, `CryptoKit` | Push'u bildirim gösterilmeden önce çözmek | `mobile/mobile/targets/notification-service` |
+| Röle sunucusu | Cloudflare Worker (TypeScript) | Doğrulayıp Expo Push'a aktarmak | `worker/src/index.ts` |
+| Push altyapısı | Expo Push Service + Apple APNs | iPhone'a teslim | (dış servis) |
 
-1. iPhone ilk açılışta işletim sisteminin güvenli rastgele sayı üretecini (`expo-crypto` → `SecRandomCopyBytes`) kullanarak **32 byte (256 bit)** bir anahtar üretir ve **iOS Keychain**'e kaydeder.
-2. iPhone, ekranda şu JSON'u içeren bir **QR kod** gösterir:
-   ```json
-   { "expoPushToken": "ExponentPushToken[...]", "secretKey": "<Base64, 32 byte>" }
-   ```
-3. Android QR'ı **kamerayla** okur ve iki değeri kendi güvenli deposuna yazar:
-   - `expo-secure-store` (Android Keystore ile korunur)
-   - Native SMS modülünün kendi deposu (Android Keystore'daki ayrı bir AES anahtarıyla şifrelenmiş)
-
-Anahtar bir telefondan diğerine **yalnızca ışıkla, kamera üzerinden** aktarılır. Hiçbir sunucuya gönderilmez, hiçbir yerde log'lanmaz.
-
-> ⚠️ QR kod anahtarın kendisini içerir. Fotoğrafını çektirmeyin, ekran görüntüsünü paylaşmayın.
+Tek bir Expo uygulaması iki rolü de içerir. İlk açılışta rol seçilir: **Gönderici** yalnızca Android'de seçilebilir (iOS arka planda SMS okumaya izin vermez), **Alıcı** her iki platformda da çalışır ama iPhone için tasarlanmıştır.
 
 ---
 
-## 3. Şifreleme
+## 3. Tehdit modeli
+
+### Neye karşı korur?
+
+| Saldırgan | Ne görebilir? | Ne yapamaz? |
+|---|---|---|
+| Ağı dinleyen biri (Wi-Fi, operatör) | TLS ile korunan trafiğin varlığı | İçeriği, göndereni okuyamaz |
+| Cloudflare / Worker | Push token, şifreli veri, IV, istek zamanı | Çözemez, değiştiremez, sahte mesaj üretemez |
+| Expo Push Service | Push token, şifreli veri, sabit "Yeni SMS" metni | Çözemez, değiştiremez |
+| Apple APNs | Cihaz token'ı, şifreli veri, zaman | Çözemez, değiştiremez |
+| Push token'ı ele geçiren biri | — | iPhone'a **çözülebilir** bildirim gönderemez; gönderdikleri reddedilir |
+
+### Neye karşı korumaz?
+
+- **Kilidi açık ve ele geçirilmiş bir telefon.** Kilidi açık iPhone'da mesajlar okunabilir.
+- **QR kodun fotoğrafı.** QR, anahtarın kendisini içerir (bkz. [Eşleştirme](#5-eşleştirme)).
+- **Üst veri (metadata).** Bir bildirimin hangi cihaza, hangi saatte gönderildiği aradaki servislerce görülebilir. Mesaj sayısı ve zamanlaması gizlenmez.
+- **Kilit ekranı.** Çözülen bildirim, iOS ayarlarına göre kilit ekranında görünebilir.
+
+---
+
+## 4. Anahtarlar
+
+Sistemde üç ayrı anahtar vardır ve **hiçbiri sunucuya gitmez.**
+
+| Anahtar | Boyut | Nerede üretilir? | Nerede saklanır? | Ne işe yarar? |
+|---|---|---|---|---|
+| **Eşleşme anahtarı** (`receiver.secretKey`) | 256 bit | iPhone, `expo-crypto` (`SecRandomCopyBytes`) | iPhone: Keychain, App Group erişim grubu, `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`.<br/>Android: `expo-secure-store` + native modülün şifreli deposu | SMS'leri şifrelemek / çözmek |
+| **Arşiv anahtarı** (`receiver.storageKey`) | 256 bit | iPhone, `expo-crypto` | iPhone Keychain, yalnızca uygulama, `WHEN_UNLOCKED_THIS_DEVICE_ONLY` | `messages.enc` arşivini şifrelemek |
+| **Keystore anahtarı** (`sms_relay_config_key`) | 256 bit | Android Keystore (donanım destekli olabilir) | Android Keystore, **dışarı aktarılamaz** | Native modüldeki eşleşme bilgisini şifrelemek |
+
+```mermaid
+flowchart LR
+    subgraph iPhone
+        K1[Eşleşme anahtarı<br/>Keychain · App Group]
+        K2[Arşiv anahtarı<br/>Keychain · yalnızca uygulama]
+        NSE[Bildirim eklentisi]
+        APP[Uygulama]
+        ARC[(messages.enc)]
+        K1 --> NSE
+        K1 --> APP
+        K2 --> APP
+        APP --> ARC
+    end
+    subgraph Android
+        SS[expo-secure-store<br/>sender.pairing]
+        KS[Keystore anahtarı] --> CFG[(sms_relay_config<br/>şifreli)]
+        RX[SmsReceiver] --> CFG
+    end
+    K1 -. QR kod / kamera .-> SS
+    K1 -. QR kod / kamera .-> CFG
+```
+
+Önemli ayrıntılar:
+
+- Eşleşme anahtarı App Group erişim grubunda tutulur ki **bildirim eklentisi** de okuyabilsin. "İlk kilit açılışından sonra" erişilebilir olması, telefon kilitliyken gelen bildirimlerin de çözülebilmesini sağlar.
+- Arşiv anahtarı ise eklentiyle **paylaşılmaz**. Eklenti arşivi okuyamaz, yalnızca inbox'a şifreli paket bırakabilir.
+- `THIS_DEVICE_ONLY` sayesinde Keychain kayıtları yedekten başka bir cihaza geri yüklenmez.
+- Eski sürümlerde App Group'suz kaydedilmiş bir anahtar varsa, uygulama ilk açılışta onu paylaşılan alana taşır (`src/utils/storage.ts → loadReceiverKey`).
+
+---
+
+## 5. Eşleştirme
+
+Eşleştirme, iki telefonun aynı gizli anahtarı **internet kullanmadan** paylaşmasını sağlar.
+
+1. iPhone'da **Alıcı → Eşleştir** açılır. Uygulama:
+   - Eşleşme anahtarını Keychain'den okur, yoksa üretip kaydeder.
+   - Bildirim izni ister ve Expo'dan **push token** alır (`ExponentPushToken[…]`).
+2. iPhone ekranda şu JSON'u içeren bir **QR kod** gösterir (hata düzeltme seviyesi `M`):
+   ```json
+   { "expoPushToken": "ExponentPushToken[...]", "secretKey": "<Base64, 32 byte>" }
+   ```
+3. Android **Gönderici** ekranında QR'ı **kamerayla** okur ve doğrular:
+   - Token `^ExponentPushToken\[[^\]]+\]$` biçiminde olmalı.
+   - Anahtar Base64 çözüldüğünde tam 32 byte olmalı.
+4. Android iki değeri iki yere yazar:
+   - `expo-secure-store` (`sender.pairing`): Arayüzün kullandığı kopya.
+   - Native modülün deposu (`SecureConfig`): Uygulama kapalıyken `SmsReceiver`'ın kullandığı kopya. Keystore anahtarıyla AES-256-GCM şifrelenmiş olarak `SharedPreferences`'ta durur.
+
+Anahtar bir telefondan diğerine **yalnızca ışıkla, kamera üzerinden** aktarılır. Hiçbir sunucuya gönderilmez, hiçbir yerde log'lanmaz. (Kamerası olmayan emülatör için bir "Panodan Eşleştir" butonu vardır, ama yalnızca geliştirme derlemelerinde görünür.)
+
+> ⚠️ QR kod anahtarın kendisini içerir. Fotoğrafını çektirmeyin, ekran görüntüsünü paylaşmayın.
+
+**Yeniden eşleştirme gerektiren durumlar:** iPhone'a yeni bir derleme türü kurmak (ör. development build'den TestFlight'a geçmek) push token'ı değiştirir. Android uygulamasını kaldırıp kurmak da eşleşme bilgisini siler. Her iki durumda QR'ı yeniden okutun.
+
+---
+
+## 6. Şifreleme
 
 ### Kullanılan algoritma
 
 | Özellik | Değer |
 |---|---|
 | Algoritma | **AES-256-GCM** (kimlik doğrulamalı şifreleme, AEAD) |
-| Anahtar | 256 bit, cihazda rastgele üretilir |
+| Anahtar | 256 bit, cihazda güvenli rastgele sayı üreteciyle |
 | IV (nonce) | 96 bit (12 byte), **her mesaj için yeni ve rastgele** |
 | Doğrulama etiketi (tag) | 128 bit (16 byte) |
+| Ek doğrulanan veri (AAD) | Yok |
 | Çıktı biçimi | `encryptedPayload = Base64(ciphertext ‖ tag)`, `iv = Base64(iv)` |
+| Metin kodlaması | UTF-8 |
 
 **Neden GCM?** GCM hem gizlilik hem bütünlük sağlar. Şifreli veride **tek bir bit** değiştirilse bile çözme başarısız olur. Yani aradaki biri mesajı okuyamaz, değiştiremez ve sahte mesaj üretemez.
 
-**Neden her seferinde yeni IV?** Aynı kodu iki kez gönderseniz bile şifreli halleri tamamen farklı görünür. Dışarıdan bakan biri iki mesajın aynı olduğunu anlayamaz.
+**Neden her seferinde yeni IV?** Aynı kodu iki kez gönderseniz bile şifreli halleri tamamen farklı görünür. Dışarıdan bakan biri iki mesajın aynı olduğunu anlayamaz. GCM'de aynı anahtarla aynı IV'nin iki kez kullanılması güvenliği bozar; 96 bitlik rastgele IV'de bunun olasılığı, kişisel kullanımdaki mesaj sayılarında ihmal edilebilir düzeydedir.
 
 ### Şifrelenen içerik (payload v2)
 
@@ -104,28 +196,44 @@ Anahtar bir telefondan diğerine **yalnızca ışıkla, kamera üzerinden** akta
 { "v": 2, "id": "3f2c…-uuid", "from": "AKBANK", "body": "Doğrulama kodunuz: 482913", "ts": 1764000000000 }
 ```
 
-- `from` (gönderen), `body` (mesajın tamamı) ve `ts` (saat) **şifrelenmiş içeriğin içindedir.** Sunucular göndereni de göremez.
-- `id`, aynı mesajın iki kez eklenmesini önler.
-- Şifrelenmeden önceki JSON en fazla **2000 byte** olabilir (Apple'ın 4 KB'lık push sınırı yüzünden). Daha uzun SMS'lerin sonu `… [kısaltıldı]` ibaresiyle kısaltılır.
+| Alan | Anlamı |
+|---|---|
+| `v` | Payload sürümü. Şu an `2`. |
+| `id` | Rastgele UUID. Aynı mesajın arşive iki kez eklenmesini önler. |
+| `from` | Gönderen (numara ya da "AKBANK" gibi başlık). |
+| `body` | SMS'in tamamı (çok parçalılar birleştirilmiş). |
+| `ts` | SMS'in Android'e ulaştığı zaman (ms). |
+
+`from`, `body` ve `ts` **şifreli içeriğin içindedir.** Sunucular göndereni de göremez.
+
+**Boyut sınırı.** Şifrelenmeden önceki JSON en fazla **2000 byte** olabilir. Hesap şöyle:
+
+```
+2000 byte JSON  + 16 byte tag  = 2016 byte  → Base64 ≈ 2688 karakter
++ IV (16 karakter) + push token + JSON çerçevesi ≈ 2,8 KB
+→ Worker sınırı (4096 byte) ve APNs sınırı (4 KB) içinde kalır
+```
+
+Daha uzun SMS'lerde `body`, UTF-8 karakter sınırlarına dikkat edilerek (harf ortadan bölünmeden) kısaltılır ve sonuna `… [kısaltıldı]` eklenir. JSON hâlâ sığmıyorsa bütçe 200'er byte azaltılarak tekrar denenir (`Relay.kt → RelayPayload.build`).
 
 ### Şifreleme adımları
 
 1. Payload JSON'u UTF-8 byte'larına çevrilir.
-2. Güvenli rastgele sayı üreteciyle 12 byte'lık IV üretilir.
-3. `AES-256-GCM(anahtar, IV)` ile şifrelenir. Çıktı `ciphertext ‖ 16 byte tag` olur.
-4. Çıktı ve IV Base64'e çevrilir ve Worker'a gönderilir.
+2. `SecureRandom` ile 12 byte'lık IV üretilir.
+3. `AES/GCM/NoPadding` ile 128 bit tag kullanılarak şifrelenir. Çıktı `ciphertext ‖ 16 byte tag` olur.
+4. Çıktı ve IV Base64'e (satır sonu olmadan) çevrilir ve Worker'a gönderilir.
 
-**Android, Kotlin** (`mobile/mobile/modules/sms-relay/.../Relay.kt`):
+**Android, Kotlin** (`modules/sms-relay/.../Relay.kt`):
 
 ```kotlin
-val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+val iv = ByteArray(12).also { random.nextBytes(it) }          // SecureRandom
 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
 cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-val ciphertext = cipher.doFinal(payloadJson.toByteArray(Charsets.UTF_8)) // ciphertext ‖ tag
+val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8)) // ciphertext ‖ tag
 // encryptedPayload = Base64(ciphertext), iv = Base64(iv)
 ```
 
-**TypeScript** (`mobile/mobile/src/utils/crypto.ts`, `@noble/ciphers`):
+**TypeScript** (`src/utils/crypto.ts`, `@noble/ciphers`). Uygulama içi arşiv ve testler bunu kullanır:
 
 ```ts
 export function encryptMessage(text: string, secretKey: string): EncryptedMessage {
@@ -135,25 +243,48 @@ export function encryptMessage(text: string, secretKey: string): EncryptedMessag
 }
 ```
 
-Üç platform (Kotlin `javax.crypto`, Swift `CryptoKit`, TypeScript `@noble/ciphers`) **birebir aynı biçimi** kullanır. Bu uyumluluk bir unit test ile doğrulanır (bkz. `crypto.test.ts`).
+> Hermes'in bazı sürümlerinde `TextEncoder`/`TextDecoder` bulunmadığı için UTF-8 dönüşümü `crypto.ts` içinde elle yapılır.
+
+### Platformlar arası uyumluluk
+
+Üç platform (Kotlin `javax.crypto`, Swift `CryptoKit`, TypeScript `@noble/ciphers`) **birebir aynı biçimi** kullanır:
+
+| | Kotlin | Swift | TypeScript |
+|---|---|---|---|
+| Tag konumu | Şifreli metnin sonunda | `SealedBox(ciphertext:, tag:)` ile ayrı verilir | Şifreli metnin sonunda |
+| Base64 | `NO_WRAP` (satır sonu yok) | Standart | Standart (`btoa`/`atob`) |
+
+Bu uyumluluk `src/utils/__tests__/crypto.test.ts` içindeki testlerle doğrulanır.
 
 ---
 
-## 4. Şifre çözme
+## 7. Şifre çözme
 
 Şifre **yalnızca iPhone'da** çözülür, iki yerde:
 
-1. **Bildirim extension'ı** (`targets/notification-service/NotificationService.swift`): Bildirimde gönderen ve metni göstermek için.
+1. **Bildirim eklentisi** (`targets/notification-service/NotificationService.swift`): Bildirimde gönderen ve metni göstermek için.
 2. **Uygulama** (`src/utils/crypto.ts`): Mesajı sohbete eklemek için.
 
-### Şifre çözme adımları
+### Bildirim eklentisinde
 
-1. `encryptedPayload` ve `iv` Base64'ten byte'a çevrilir.
-2. Son 16 byte doğrulama etiketi (tag), geri kalanı şifreli metindir.
-3. Keychain'deki anahtarla `AES-256-GCM` çözülür. **Tag tutmazsa** (veri değiştirilmiş ya da başka bir anahtarla şifrelenmişse) işlem hata verir ve mesaj **reddedilir**.
-4. Çıkan JSON okunur: `from`, `body`, `ts`.
+```mermaid
+flowchart TD
+    P[Push gelir<br/>mutable-content: 1] --> D{userInfo.body içinde<br/>encryptedPayload + iv var mı?}
+    D -- Hayır --> F[Bildirim olduğu gibi gösterilir]
+    D -- Evet --> S[Şifreli paket App Group/inbox'a yazılır]
+    S --> K{Keychain'den<br/>anahtar okunabildi mi?}
+    K -- Hayır --> FB["Yedek metin: 'Yeni SMS / Görüntülemek için dokun'"]
+    K -- Evet --> G{AES-GCM tag<br/>doğrulandı mı?}
+    G -- Hayır --> FB
+    G -- Evet --> OK[Başlık = gönderen<br/>Metin = SMS<br/>threadIdentifier = gönderen anahtarı]
+```
 
-**iOS, Swift** (`NotificationService.swift`):
+1. Expo, push'taki `data` alanını APNs yükünde `userInfo["body"]` altına koyar. Eklenti `encryptedPayload` ve `iv`'yi oradan alır.
+2. Şifreli paket (çözülmüş hâli **değil**) App Group'taki `inbox/<UUID>.json` dosyasına yazılır.
+3. Anahtar Keychain'den okunur: `kSecAttrAccount = "receiver.secretKey"`, `kSecAttrAccessGroup = "group.com.samieren.smsdrop"`. Değer Base64 çözüldüğünde 32 byte olmalıdır.
+4. Son 16 byte tag, geri kalanı şifreli metindir. `AES.GCM.open` tag'i doğrulayamazsa mesaj **reddedilir**.
+5. Çıkan JSON `v: 2` ise başlık `from`, metin `body` olur. Bildirimler, Bildirim Merkezi'nde aynı göndericiye göre gruplanır.
+6. iOS eklentiye kısa bir süre tanır. Süre dolarsa (`serviceExtensionTimeWillExpire`) o ana kadarki içerik gösterilir.
 
 ```swift
 let combined = Data(base64Encoded: encryptedPayload)!          // ciphertext ‖ tag
@@ -165,7 +296,22 @@ let box = try AES.GCM.SealedBox(
 let plaintext = try AES.GCM.open(box, using: key)               // tag doğrulanmazsa hata
 ```
 
-**TypeScript:**
+### Uygulamada
+
+Uygulama mesajları üç yoldan toplar (`src/state/useReceiverSync.ts`):
+
+| Durum | Kaynak |
+|---|---|
+| Uygulama açıkken bildirim gelirse | Bildirim dinleyicisi (`addNotificationReceivedListener`) |
+| Uygulama kapalıyken gelenler | Eklentinin bıraktığı `inbox/*.json` dosyaları + Bildirim Merkezi'nde duran bildirimler |
+| Bildirime dokunulursa | Mesaj eklenir ve ilgili sohbet açılır |
+
+Her pakette şu adımlar izlenir:
+
+1. Eşleşme anahtarıyla çözülür. **Bu cihazın anahtarıyla şifrelenmemiş paketler sessizce yok sayılır.**
+2. `id`'ye göre tekrar kontrolü yapılır. Aynı mesaj birden fazla yoldan gelse de arşive bir kez girer.
+3. Mesaj göndericiye göre sohbete eklenir ve arşiv şifrelenip diske yazılır.
+4. İşlenen inbox dosyaları silinir.
 
 ```ts
 export function decryptMessage(encryptedPayload: string, iv: string, secretKey: string): string {
@@ -173,6 +319,10 @@ export function decryptMessage(encryptedPayload: string, iv: string, secretKey: 
   return utf8Decode(plaintext); // tag doğrulanmazsa decrypt() hata fırlatır
 }
 ```
+
+**Sohbet gruplama** (`threadKey`): Telefon numaraları boşluk, tire, parantez atılıp **son 10 haneye** göre eşlenir (`+90 532…` ile `0532…` aynı sohbete düşer). "AKBANK", "Turkcell" gibi başlıklar büyük/küçük harf duyarsız eşlenir. Swift tarafında aynı kural bildirim gruplaması için kullanılır.
+
+**Kod tespiti** (`extractOtp`): Mesajda "kod, şifre, OTP, doğrulama, onay, verification, PIN…" gibi bir anahtar kelime varsa, ilk 4–8 haneli sayı doğrulama kodu kabul edilir ve tek dokunuşla kopyalanabilir.
 
 ### Elle doğrulama (Node.js)
 
@@ -192,7 +342,35 @@ Anahtar olmadan bu işlem mümkün değildir. AES-256'ya bilinen pratik bir sald
 
 ---
 
-## 5. Veriler nerede tutulur, nerede tutulmaz?
+## 8. Cihazda saklama
+
+### iPhone: mesaj arşivi (`messages.enc`)
+
+Sohbetler uygulamanın `Documents` klasöründe tek bir şifreli dosyada durur:
+
+```json
+{ "encryptedPayload": "<Base64>", "iv": "<Base64>" }
+```
+
+- İçerik `{ messages: [...], lastRead: {...} }` JSON'udur ve **arşiv anahtarıyla** AES-256-GCM şifrelenir.
+- Her yazmada yeni IV üretilir. Yazmalar sıraya alınır, aynı anda iki yazma olmaz.
+- Arşiv anahtarı silinirse ya da dosya başka cihaza taşınırsa arşiv açılamaz; uygulama boş arşivle başlar.
+
+### iPhone: inbox (App Group)
+
+`group.com.samieren.smsdrop` kapsayıcısındaki `inbox/` klasörü, eklentiyle uygulama arasındaki geçici kuyruktur. Yalnızca **şifreli** paket ve alınma zamanı içerir. Uygulama açıldığında işlenip silinir; bozuk dosyalar da silinir.
+
+### Android: eşleşme bilgisi
+
+| Depo | İçerik | Koruma |
+|---|---|---|
+| `expo-secure-store` → `sender.pairing` | Push token + eşleşme anahtarı | Android Keystore ile şifreli |
+| `SharedPreferences: sms_relay_config` | `Base64(iv):Base64(ciphertext)` biçiminde, içinde Worker adresi + push token + anahtar | Keystore'daki `sms_relay_config_key` ile AES-256-GCM |
+| `SharedPreferences: sms_relay_status` | Son iletim zamanı ve sonuç kodu | Şifresiz; **içerik ve gönderen yok** |
+
+---
+
+## 9. Veriler nerede tutulur, nerede tutulmaz?
 
 ### Sunucularda: **hiçbir şey**
 
@@ -223,19 +401,45 @@ Cloudflare'in kendi panelinde yalnızca **toplam istek sayısı, durum kodları 
 | **Android** | Gönderilemeyen mesaj kuyruğu | WorkManager. **Yalnızca şifreli** paket tutulur. Gönderilince ya da 8 denemeden sonra silinir. |
 | **Android** | Son iletim durumu | Yalnızca zaman ve sonuç (`ok` / hata kodu). **İçerik ve gönderen yok.** |
 
-Mesajı istediğiniz zaman silebilirsiniz:
+Mesajları istediğiniz zaman silebilirsiniz:
 
 - **Sohbet silme:** Uzun basın veya sohbet ekranında "Sil".
 - **Tüm mesajları silme:** Ayarlar → "Tüm Mesajları Sil".
-- **Eşleşmeyi sıfırlama:** Android'de anahtarı siler ve iletimi durdurur.
+- **Eşleşmeyi sıfırlama:** Android'de anahtarı siler, bekleyen kuyruğu iptal eder ve iletimi durdurur.
 
 ---
 
-## 6. Cloudflare Worker
+## 10. Android iletim hattı
+
+```mermaid
+flowchart TD
+    R[SMS_RECEIVED yayını] --> M[Parçalar gönderene göre birleştirilir]
+    M --> C{Eşleşme var mı?}
+    C -- Hayır --> NC[Durum: not_configured]
+    C -- Evet --> E[Payload üretilir ve şifrelenir]
+    E --> B{Yayının ilk 4 sn'si<br/>içinde mi?}
+    B -- Hayır --> Q[WorkManager kuyruğu]
+    B -- Evet --> S[POST /relay<br/>4 sn bağlantı + 4 sn okuma]
+    S -- 2xx --> OK[Durum: ok]
+    S -- Ağ hatası / geçici hata --> Q
+    S -- Kalıcı hata --> F[Durum: hata kodu]
+    Q --> W[İnternet gelince tekrar dene<br/>15 sn'den başlayan üstel bekleme]
+    W -- Başarılı --> OK
+    W -- 8. denemede de başarısız --> F
+```
+
+- **Uygulama kapalıyken çalışma:** `SmsReceiver` manifest'te kayıtlıdır (`priority=999`, yalnızca `BROADCAST_SMS` izinli sistem gönderebilir). Android, uygulama kapalı olsa da bu alıcıyı uyandırır. JS motoru hiç çalışmaz; her şey Kotlin tarafında olur.
+- **Zaman bütçesi:** Yayın alıcıları kısa süre çalışabildiği için `goAsync()` kullanılır. İlk 4 saniye içinde doğrudan gönderim denenir; süre aşılırsa kalan mesajlar doğrudan kuyruğa yazılır.
+- **Geçici hatalar** (yeniden denenir): Ağ hatası, ya da 5xx yanıtla gelen `upstream_error`, `internal_error`, `MessageRateExceeded`.
+- **Kalıcı hatalar** (denenmez): `DeviceNotRegistered`, `invalid_token` vb. Gönderici ekranında durum olarak görünür; `DeviceNotRegistered` genelde iPhone'da uygulamanın silindiğini, yeniden eşleştirme gerektiğini gösterir.
+- **Kuyruktaki veri:** Yalnızca Worker'a gidecek hazır istek gövdesi, yani **şifreli** paket tutulur. Eşleşme sıfırlanırsa bekleyen işler iptal edilir.
+- **Test:** Gönderici ekranındaki **"Test SMS Gönder"** butonu gerçek SMS ile birebir aynı yoldan geçer (gönderen `SMS Drop Test`).
+
+---
+
+## 11. Cloudflare Worker
 
 Kaynak kodu: `worker/src/index.ts`. Adres: `https://sms-drop-relay.smsdrop.workers.dev`
-
-### Ne yapar?
 
 Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, adresin geçerli olduğunu kontrol eder ve Expo'ya teslim eder. Zarfın içini açamaz, çünkü anahtar yoktur.
 
@@ -261,7 +465,7 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 
 **Doğrulama sırası:**
 
-1. Gövde 4096 byte'tan büyükse → `413 payload_too_large`
+1. `Content-Length` başlığı ya da gerçek gövde 4096 byte'tan büyükse → `413 payload_too_large`
 2. Geçerli bir JSON nesnesi değilse → `400 invalid_json`
 3. `expoPushToken`, `ExponentPushToken[…]` biçiminde değilse → `400 invalid_token`
 4. `encryptedPayload` veya `iv` boş/eksikse → `400 invalid_payload`
@@ -280,8 +484,8 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 }
 ```
 
-- `mutableContent: true`, iOS'un bildirimi göstermeden önce extension'ımızı çalıştırmasını sağlar.
-- `title` ve `body` **sabit, içerik taşımayan** yedek metinlerdir. Yalnızca extension herhangi bir nedenle çözemezse görünür.
+- `mutableContent: true`, iOS'un bildirimi göstermeden önce eklentimizi çalıştırmasını sağlar.
+- `title` ve `body` **sabit, içerik taşımayan** yedek metinlerdir. Yalnızca eklenti herhangi bir nedenle çözemezse görünür.
 
 **Yanıtlar:**
 
@@ -297,15 +501,20 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 
 Tüm yanıtlarda `Cache-Control: no-store` ve CORS başlıkları (`Access-Control-Allow-Origin: *`) bulunur.
 
-### Android tarafında yeniden deneme
+### İsteğe bağlı: Expo erişim token'ı
 
-- SMS geldiğinde önce **hemen** gönderilir (bağlantı ve okuma zaman aşımı 4'er saniye).
-- Ağ hatası, `upstream_error` veya `internal_error` olursa paket **WorkManager** kuyruğuna alınır. Kuyruk internet bağlantısı bekler ve 15 saniyeden başlayıp üstel artan aralıklarla en fazla **8 kez** dener.
-- `DeviceNotRegistered` gibi kalıcı hatalarda tekrar denenmez. Durum ekranında "yeniden eşleştirin" uyarısı görünür.
+Expo projesinde **"Enhanced Security for Push Notifications"** açılırsa, Expo yalnızca geçerli bir erişim token'ı taşıyan push isteklerini kabul eder. Böylece push token'ınızı bilen biri Expo API'sine doğrudan istek atarak iPhone'unuza bildirim gönderemez. Worker bu token'ı bir **secret** olarak destekler; ayarlanmışsa isteğe `Authorization: Bearer …` başlığı eklenir:
+
+```bash
+cd worker
+npx wrangler secret put EXPO_ACCESS_TOKEN
+```
+
+Token kodda ya da `wrangler.jsonc` içinde değil, Cloudflare'in şifreli secret deposunda durur.
 
 ---
 
-## 7. Kullanım limitleri
+## 12. Kullanım limitleri
 
 ### Cloudflare Workers (ücretsiz plan)
 
@@ -316,24 +525,27 @@ Tüm yanıtlarda `Cache-Control: no-store` ve CORS başlıkları (`Access-Contro
 | İstek başına dış istek | 50 | 1 (yalnızca Expo) |
 | Bellek | 128 MB | Birkaç KB |
 
-**Limit aşılırsa** o gün Worker hata döner, ücret **kesilmez**. Sayaç her gün UTC 00:00'da sıfırlanır. Kişisel kullanımda bu sınıra ulaşmak pratikte mümkün değildir.
+**Limit aşılırsa** o gün Worker hata döner, ücret **kesilmez**. Sayaç her gün UTC 00:00'da sıfırlanır.
 
-### Expo Push ve Apple
+### Expo, Apple ve dağıtım
 
-| Limit | Değer |
+| Konu | Değer |
 |---|---|
 | Expo Push ücreti | Ücretsiz |
 | Expo hız sınırı | Proje başına saniyede yaklaşık 600 bildirim |
 | Bildirim boyutu (APNs) | 4096 byte. Bu yüzden payload 2000 byte ile sınırlı. |
+| EAS derleme indirme linki | Ücretsiz planda yaklaşık **14 gün** geçerli. Kurulmuş APK'yı etkilemez. |
+| Android APK | Süresiz çalışır. |
+| TestFlight derlemesi | Yüklendikten **90 gün** sonra sona erer. |
 
-> Limitler Cloudflare ve Expo tarafından değiştirilebilir. Güncel değerler için "Cloudflare Workers limits" ve "Expo push notifications" dokümantasyonuna bakın.
+> Limitler Cloudflare, Expo ve Apple tarafından değiştirilebilir. Güncel değerler için ilgili dokümantasyona bakın.
 
 ---
 
-## 8. Güvenlik SSS
+## 13. Güvenlik SSS
 
 **Sunucu (Worker) SMS'lerimi okuyabilir mi?**
-Hayır. Worker'a yalnızca şifreli veri ulaşır ve anahtar hiçbir zaman sunucuya gönderilmez. Worker'ın kodu anahtar olmadan şifreyi çözemez. Ayrıca hiçbir şey kaydetmez (bkz. [Bölüm 5](#5-veriler-nerede-tutulur-nerede-tutulmaz)).
+Hayır. Worker'a yalnızca şifreli veri ulaşır ve anahtar hiçbir zaman sunucuya gönderilmez. Ayrıca hiçbir şey kaydetmez (bkz. [Bölüm 9](#9-veriler-nerede-tutulur-nerede-tutulmaz)).
 
 **Cloudflare, Expo veya Apple görebilir mi?**
 İçeriği ve göndereni göremezler, ikisi de şifreli paketin içindedir. Görebildikleri yalnızca **üst veridir**: bir bildirimin hangi cihaza, hangi saatte gönderildiği. Bildirimin görünen metni sabittir ("Yeni SMS"), gerçek içerik bildirim iPhone'a ulaştıktan sonra cihazda çözülür.
@@ -342,7 +554,10 @@ Hayır. Worker'a yalnızca şifreli veri ulaşır ve anahtar hiçbir zaman sunuc
 Hayır. Sistemde hiçbir sunucu tarafı veritabanı yoktur. Mesajlar yalnızca iPhone'unuzda, şifreli bir dosyada durur ve istediğiniz an silebilirsiniz.
 
 **Aradaki biri mesajı değiştirebilir veya sahte mesaj gönderebilir mi?**
-Anahtarı bilmeyen biri değiştiremez ve sahte mesaj üretemez. AES-GCM'in doğrulama etiketi tutmayan her mesaj **reddedilir**. Push token'ınızı ele geçiren biri iPhone'unuza bildirim gönderebilir, ama anahtar olmadan bu bildirim çözülemez ve sohbete eklenmez.
+Anahtarı bilmeyen biri değiştiremez ve sahte mesaj üretemez. AES-GCM'in doğrulama etiketi tutmayan her mesaj **reddedilir**. Push token'ınızı ele geçiren biri iPhone'unuza bildirim gönderebilir, ama anahtar olmadan bu bildirim çözülemez ve sohbete eklenmez. Bunu da engellemek için Expo erişim token'ı kullanılabilir (bkz. [Bölüm 11](#11-cloudflare-worker)).
+
+**Eski bir şifreli paketi tekrar gönderirlerse (replay)?**
+Paket gerçek olduğu için çözülür, ama içindeki `id` arşivde zaten varsa **ikinci kez eklenmez**. Mesajı arşivden sildiyseniz, aynı paket yeniden gönderilirse tekrar görünebilir. Sistem mesajların tazeliğini ayrıca doğrulamaz.
 
 **QR kodun fotoğrafı çekilirse ne olur?**
 QR kod anahtarı içerdiği için o kişi sahte mesaj üretebilir. Ayrıca şifreli paketleri bir şekilde ele geçirebilirse onları da çözebilir. Böyle bir şüphe varsa Android'de **"Eşleşmeyi Sıfırla"**yı kullanın ve yeniden eşleştirin.
@@ -361,18 +576,19 @@ Panoya kopyalanan her şey gibi diğer uygulamalar tarafından okunabilir. Aynı
 
 ---
 
-## 9. Bilinen sınırlar
+## 14. Bilinen sınırlar
 
 - **Yalnızca yeni SMS'ler** aktarılır. Eşleşmeden önceki mesajlar aktarılmaz.
 - Şifrelenmeden önceki içeriği **2000 byte'ı aşan** çok uzun SMS'ler kısaltılır.
-- iPhone'da **bildirimler kapalıysa** extension çalışmaz. Bu durumda uygulama kapalıyken gelen mesajlar alınamaz.
+- iPhone'da **bildirimler kapalıysa** eklenti çalışmaz. Bu durumda uygulama kapalıyken gelen mesajlar alınamaz.
 - Bazı Android üreticileri (Xiaomi, Samsung vb.) arka plandaki uygulamaları agresif kapatır. Uygulamadaki **"Pil Optimizasyonunu Kapat"** ile muaf tutun.
-- `RECEIVE_SMS`, Google Play'de kısıtlı bir izindir. Kişisel kullanım ve APK ile kurulum için sorun yoktur, ancak Play Store'da yayınlamak için Google'dan ayrıca onay gerekir.
+- `RECEIVE_SMS`, Google Play'de kısıtlı bir izindir. Kişisel kullanım ve APK ile kurulum için sorun yoktur, ancak Play Store'da yayınlamak için Google'dan ayrıca onay gerekir. Aynı izin yüzünden **Play Protect** APK kurulumunu engelleyebilir (bkz. [Sorun giderme](#18-sorun-giderme)).
 - Worker herkese açıktır. Adresini ve push token'ınızı bilen biri iPhone'unuza (çözülemeyen) bildirim gönderebilir ya da günlük istek kotasını doldurmaya çalışabilir.
+- `app.json` içindeki `ITSAppUsesNonExemptEncryption: false` beyanı TestFlight'taki şifreleme sorusunu atlar. Uygulama kendi AES şifrelemesini kullandığı için App Store'da yayın öncesinde bu beyan gözden geçirilmelidir.
 
 ---
 
-## 10. Proje yapısı
+## 15. Proje yapısı
 
 ```
 sms-drop/
@@ -380,35 +596,60 @@ sms-drop/
 │   ├── src/index.ts                #   /relay ve /health
 │   └── wrangler.jsonc              #   depolama yok, log kapalı
 └── mobile/mobile/                  # Expo uygulaması (SDK 58, Expo Router)
+    ├── app.json                    #   bundle ID, App Group, ikonlar, buildNumber
+    ├── eas.json                    #   EAS derleme profilleri (development / preview / production)
+    ├── .env                        #   EXPO_PUBLIC_WORKER_URL
+    ├── assets/                     #   uygulama ikonu, splash, Android adaptive ikonları
     ├── src/
-    │   ├── app/                    #   ekranlar
+    │   ├── app/                    #   ekranlar (Expo Router)
+    │   │   ├── _layout.tsx         #     navigasyon + ön planda bildirim gösterimi
     │   │   ├── index.tsx           #     rol seçimi
-    │   │   ├── sender.tsx          #     Gönderici (Android)
+    │   │   ├── sender.tsx          #     Gönderici (Android): QR tarama, durum, test
     │   │   ├── receiver/index.tsx  #     sohbet listesi (iPhone)
-    │   │   ├── receiver/[thread].tsx #   sohbet ekranı
+    │   │   ├── receiver/[thread].tsx #   sohbet ekranı, kod kopyalama
     │   │   ├── pairing.tsx         #     eşleştirme QR'ı
-    │   │   └── settings.tsx
+    │   │   └── settings.tsx        #     rol sıfırlama, tüm mesajları silme
+    │   ├── components/ui.tsx       #   ortak arayüz bileşenleri
+    │   ├── config.ts               #   APP_GROUP, WORKER_URL
     │   ├── utils/
     │   │   ├── crypto.ts           #   AES-256-GCM şifreleme/çözme
     │   │   ├── messages.ts         #   payload, sohbet gruplama, kod tespiti
     │   │   ├── storage.ts          #   Keychain/SecureStore anahtarları
+    │   │   ├── notifications.ts    #   bildirim izni, push token
     │   │   └── inbox.ts            #   App Group inbox okuyucu
     │   └── state/
     │       ├── messageStore.ts     #   şifreli mesaj arşivi
     │       └── useReceiverSync.ts  #   bildirim/inbox senkronizasyonu
     ├── modules/sms-relay/          # Android native modül (Kotlin)
-    │   └── android/src/main/java/expo/modules/smsrelay/
-    │       ├── SmsReceiver.kt      #   SMS_RECEIVED yakalama
-    │       ├── Relay.kt            #   payload, şifreleme, HTTP, durum
-    │       ├── RelayWorker.kt      #   WorkManager yeniden deneme
-    │       └── SecureConfig.kt     #   Keystore ile şifreli yapılandırma
+    │   └── android/
+    │       ├── build.gradle
+    │       ├── proguard-rules.pro  #   release (R8) için koruma kuralları
+    │       └── src/main/java/expo/modules/smsrelay/
+    │           ├── SmsReceiver.kt  #     SMS_RECEIVED yakalama
+    │           ├── Relay.kt        #     payload, şifreleme, HTTP, durum
+    │           ├── RelayWorker.kt  #     WorkManager yeniden deneme
+    │           ├── SecureConfig.kt #     Keystore ile şifreli yapılandırma
+    │           └── SmsRelayModule.kt #   JS köprüsü
     └── targets/notification-service/  # iOS Notification Service Extension (Swift)
+        ├── expo-target.config.js   #   @bacons/apple-targets yapılandırması
         └── NotificationService.swift
 ```
 
+`ios/` ve `android/` klasörleri **üretilir** (Continuous Native Generation) ve depoda tutulmaz. Native ayarlar `app.json`, config plugin'ler ve `targets/` üzerinden yapılır; bu klasörler elle düzenlenmez.
+
 ---
 
-## 11. Kurulum ve geliştirme
+## 16. Kurulum ve dağıtım
+
+Expo Go **kullanılmaz**. Native modüller nedeniyle development build ya da bağımsız derleme gerekir.
+
+### Gereksinimler
+
+| Ne için? | Gerekenler |
+|---|---|
+| Worker | Node.js, Cloudflare hesabı |
+| Android | Node.js, Expo hesabı (EAS) |
+| iPhone | Mac, Xcode, CocoaPods, **ücretli Apple Developer hesabı** (push bildirimi ve App Group için zorunlu) |
 
 ### Worker
 
@@ -420,25 +661,70 @@ npm run deploy        # wrangler deploy
 curl https://sms-drop-relay.smsdrop.workers.dev/health
 ```
 
-### Mobil uygulama
+### Ortam değişkeni
 
-Expo Go **kullanılmaz**. Native modüller nedeniyle development build gerekir.
-
-```bash
-cd mobile/mobile
-npm install
-npx eas-cli@latest build --profile development --platform android
-npx eas-cli@latest build --profile development --platform ios
-npx expo start
-```
-
-`.env` dosyası:
+`mobile/mobile/.env`:
 
 ```
 EXPO_PUBLIC_WORKER_URL=https://sms-drop-relay.smsdrop.workers.dev
 ```
 
-### Testler ve kontroller
+Aynı değer EAS derlemeleri için `eas.json` içinde de tanımlıdır. Bu adres gizli değildir; yalnızca Gönderici kullanır.
+
+### Android (EAS)
+
+```bash
+cd mobile/mobile
+npm ci
+npx eas-cli@latest build --platform android --profile preview       # bağımsız APK
+npx eas-cli@latest build --platform android --profile development   # dev client (Metro gerekir)
+```
+
+- `preview` profili, kodu içine gömülü ve doğrudan kurulabilen bir **APK** üretir. Günlük kullanım için bu önerilir.
+- Derleme bitince EAS sayfasındaki QR kodu ya da APK linkiyle telefona indirip kurun.
+- Kurulumdan sonra: **Gönderici** → kamera ve SMS izinleri → **Pil Optimizasyonunu Kapat** → iPhone'daki QR'ı okutun.
+
+### iPhone (Xcode + TestFlight)
+
+**Bir kez yapılacaklar:**
+
+1. **APNs anahtarı:** developer.apple.com → Certificates, IDs & Profiles → Keys → "+" → **Apple Push Notifications service (APNs)**. `.p8` dosyasını indirin (yalnızca bir kez indirilebilir).
+2. **Anahtarı Expo'ya yükleyin:** expo.dev → proje → Credentials → iOS → `com.samieren.smsdrop` → Push Key. Bildirimler Expo Push üzerinden gittiği için bu adım olmadan **bildirim gelmez**. (Alternatif: `npx eas-cli@latest credentials -p ios`.)
+3. **App Store Connect'te uygulama kaydı:** Apps → "+" → New App, bundle ID `com.samieren.smsdrop`.
+
+**Her sürümde:**
+
+```bash
+cd sms-drop/mobile/mobile
+git pull
+npm ci
+npx expo prebuild --platform ios --clean
+echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+open ios/*.xcworkspace
+```
+
+1. Xcode'da **iki hedef** için de (ana uygulama ve `NotificationService`) Signing & Capabilities → Team'i seçin. **App Groups** altında `group.com.samieren.smsdrop` iki hedefte de işaretli olmalı.
+2. Cihaz olarak **Any iOS Device (arm64)** seçin → **Product → Archive**.
+3. Organizer → **Distribute App → TestFlight Internal Only** (ya da App Store Connect → Upload).
+4. App Store Connect → TestFlight → Internal Testing grubuna kendinizi ekleyin, iPhone'daki TestFlight uygulamasından kurun.
+
+**Notlar:**
+
+- Apple aynı derleme numarasıyla ikinci yüklemeyi kabul etmez. Her yüklemeden önce `app.json` → `ios.buildNumber` değerini bir artırın.
+- `prebuild --clean` `ios/` klasörünü sıfırdan üretir. Xcode'da elle yapılan değişiklikler kaybolur; kalıcı ayarlar `app.json` içinde olmalıdır.
+- TestFlight derlemeleri 90 gün sonra sona erer; süre dolmadan yeni derleme yükleyin.
+- Development build'den TestFlight'a geçince push token değişir; Android'de yeniden eşleştirin.
+
+**Hızlı geliştirme (kabloyla):** iPhone'da **Geliştirici Modu**'nu açın, ardından:
+
+```bash
+npx expo run:ios --device
+npx expo start
+```
+
+---
+
+## 17. Testler ve kontroller
 
 ```bash
 cd mobile/mobile
@@ -455,3 +741,28 @@ adb emu sms send 5551234 "Doğrulama kodunuz: 482913"
 ```
 
 Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı yoldan geçer.
+
+### Uçtan uca kontrol listesi
+
+1. Android'de **Test SMS Gönder** → Gönderici ekranında durum **ok** olmalı.
+2. iPhone'da bildirim başlığında **SMS Drop Test**, metinde test mesajı görünmeli.
+3. Bildirime dokununca ilgili sohbet açılmalı, kod kopyalanabilmeli.
+4. iPhone uygulaması kapalıyken bir test daha gönderin; uygulama açılınca mesaj sohbete eklenmiş olmalı.
+
+---
+
+## 18. Sorun giderme
+
+| Belirti | Olası sebep | Çözüm |
+|---|---|---|
+| Android: "Uygulama yüklenmedi" | Telefonda farklı anahtarla imzalanmış eski bir sürüm var (ör. bilgisayarda `expo run:android` ile kurulmuş debug derlemesi) | Eski uygulamayı kaldırıp yeniden kurun, sonra yeniden eşleştirin |
+| Android: Play Protect kurulumu engelliyor, "Yine de yükle" yok | SMS okuma izni isteyen, internetten indirilmiş uygulamalar sert engellenebiliyor | Ayarlar'da "Play Protect" arayın → ⚙️ → "Uygulamaları Play Protect ile tara"yı kurulum süresince kapatın; ya da USB ile `adb install` kullanın |
+| Android: Release APK açılışta çöküyor | R8 kod küçültmenin yansıma ile kullanılan sınıfları silmesi (`NoSuchMethodException: WorkDatabase_Impl.<init>`) | `modules/sms-relay/android/proguard-rules.pro` bu sınıfları korur; yeni bir release kuralı gerekirse oraya eklenir |
+| Gönderici durumu: `not_configured` | Eşleşme yok ya da silinmiş | iPhone'daki QR'ı yeniden okutun |
+| Gönderici durumu: `DeviceNotRegistered` | iPhone'da uygulama silinmiş ya da push token değişmiş | iPhone'da Eşleştir → QR'ı yeniden okutun |
+| Gönderici durumu: `queued` | İnternet yok ya da Expo'ya geçici olarak ulaşılamıyor | Bağlantı gelince otomatik denenir (en fazla 8 kez) |
+| iPhone: Bildirim hiç gelmiyor | APNs anahtarı Expo'ya yüklenmemiş, bildirim izni kapalı ya da eşleşme eski token'la yapılmış | [iPhone kurulumu](#iphone-xcode--testflight) 2. adımı kontrol edin, izni açın, yeniden eşleştirin |
+| iPhone: "Yeni SMS / Görüntülemek için dokun" görünüyor | Eklenti şifreyi çözemedi: derlemede eklenti yok, App Group iki hedefte de açık değil ya da anahtar farklı | Güncel derleme kurun; Xcode'da iki hedefte App Groups'u kontrol edin; yeniden eşleştirin |
+| iPhone: Ana ekranda / bildirimde Expo'nun varsayılan ikonu | Kurulu derleme, `assets/icon.png` güncellenmeden önce alınmış ya da `ios/` eski kalmış | `npx expo prebuild --platform ios --clean` ile yeniden üretip derleyin; ikon değişmezse iPhone'u yeniden başlatın |
+| Xcode: `node: command not found` | Xcode, Homebrew ile kurulan Node'u bulamıyor | `echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local` |
+| TestFlight yüklemesi reddedildi (derleme numarası) | Aynı `buildNumber` daha önce yüklenmiş | `app.json` → `ios.buildNumber` değerini artırıp yeniden prebuild + Archive |
