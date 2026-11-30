@@ -673,7 +673,7 @@ curl https://sms-drop-relay.smsdrop.workers.dev/health
 
 ### Ortam değişkeni
 
-`mobile/.env` (repoda yoktur; `mobile/.env.example` dosyasını kopyalayıp oluşturun):
+`mobile/.env`:
 
 ```
 EXPO_PUBLIC_WORKER_URL=https://sms-drop-relay.smsdrop.workers.dev

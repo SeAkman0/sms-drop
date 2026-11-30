@@ -5,9 +5,7 @@ CLAUDE.local.md
 AGENTS.md
 
 # ─── Ortam değişkenleri ──────────────────────────────────────
-.env
 .env.*
-!.env.example
 .dev.vars
 
 # ─── Bağımlılıklar ───────────────────────────────────────────
