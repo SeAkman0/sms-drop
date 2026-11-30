@@ -2,9 +2,17 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { APP_GROUP } from '../config';
+import { CONSENT_VERSION } from '../legal/consent';
 import { generateSecretKey, isValidSecretKey } from './crypto';
 
 export type Role = 'sender' | 'receiver';
+
+/** Kullanım koşullarının kabulü; yalnızca bu cihazda tutulur, hiçbir sunucuya gönderilmez. */
+export type Consent = {
+  version: string;
+  /** ISO 8601 */
+  acceptedAt: string;
+};
 
 export type Pairing = {
   expoPushToken: string;
@@ -17,6 +25,8 @@ const KEYS = {
   receiverSecretKey: 'receiver.secretKey',
   receiverStorageKey: 'receiver.storageKey',
   senderPairing: 'sender.pairing',
+  consentVersion: 'consent.version',
+  consentAcceptedAt: 'consent.acceptedAt',
 } as const;
 
 // Alıcı anahtarı App Group Keychain'inde tutulur ki bildirim extension'ı da okuyabilsin;
@@ -43,6 +53,26 @@ export function setRole(role: Role): Promise<void> {
 
 export function clearRole(): Promise<void> {
   return SecureStore.deleteItemAsync(KEYS.role);
+}
+
+export async function getConsent(): Promise<Consent | null> {
+  const [version, acceptedAt] = await Promise.all([
+    SecureStore.getItemAsync(KEYS.consentVersion),
+    SecureStore.getItemAsync(KEYS.consentAcceptedAt),
+  ]);
+  return version && acceptedAt ? { version, acceptedAt } : null;
+}
+
+export async function saveConsent(version: string): Promise<void> {
+  // Tarih önce yazılır: sürüm kaydı, onayın tamamlandığının işaretidir.
+  await SecureStore.setItemAsync(KEYS.consentAcceptedAt, new Date().toISOString());
+  await SecureStore.setItemAsync(KEYS.consentVersion, version);
+}
+
+/** Geçerli metin sürümü bu cihazda kabul edilmiş mi? */
+export async function hasValidConsent(): Promise<boolean> {
+  const consent = await getConsent();
+  return consent?.version === CONSENT_VERSION;
 }
 
 let receiverKey: Promise<string> | null = null;

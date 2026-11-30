@@ -46,6 +46,19 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.background },
         }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="consent"
+          options={{
+            title: 'Kullanım Koşulları',
+            headerBackVisible: false,
+            gestureEnabled: false,
+          }}
+        />
+        <Stack.Screen
+          name="terms"
+          options={{ title: 'Kullanım Koşulları', presentation: 'modal' }}
+        />
         <Stack.Screen
           name="sender"
           options={{ title: 'Gönderici', headerRight: SettingsLink, headerBackVisible: false }}

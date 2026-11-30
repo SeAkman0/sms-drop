@@ -32,6 +32,12 @@ export default function SettingsScreen() {
     );
   };
 
+  // Ayarlar modal; tanıtım tam ekran açılsın diye önce modal kapatılır.
+  const replayOnboarding = () => {
+    router.back();
+    router.push({ pathname: '/onboarding', params: { replay: '1' } });
+  };
+
   const deleteMessages = () => {
     Alert.alert('Tüm mesajları sil', 'Bu cihazdaki bütün sohbetler kalıcı olarak silinecek.', [
       { text: 'Vazgeç', style: 'cancel' },
@@ -50,6 +56,15 @@ export default function SettingsScreen() {
           <Button title="Tüm Mesajları Sil" variant="danger" onPress={deleteMessages} />
         </Card>
       ) : null}
+      <Card>
+        <Text style={text.heading}>Hakkında</Text>
+        <Button
+          title="Kullanım koşulları ve uyarılar"
+          variant="secondary"
+          onPress={() => router.push('/terms')}
+        />
+        <Button title="Tanıtımı tekrar izle" variant="secondary" onPress={replayOnboarding} />
+      </Card>
       <Card>
         <Text style={text.heading}>Cihaz rolü</Text>
         <Text style={text.muted}>

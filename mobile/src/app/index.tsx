@@ -5,18 +5,36 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { text } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
-import { getRole, setRole, type Role } from '../utils/storage';
+import { getConsent, getRole, hasValidConsent, setRole, type Role } from '../utils/storage';
 
 const senderSupported = Platform.OS === 'android';
 
+type Gate =
+  | { kind: 'loading' }
+  /** Hiç onay yok: tanıtım → onay. Onay eski sürümse yalnızca onay ekranı. */
+  | { kind: 'redirect'; href: '/onboarding' | '/consent' }
+  | { kind: 'ready'; role: Role | null };
+
+async function resolveGate(): Promise<Gate> {
+  const consented = await hasValidConsent().catch(() => false);
+  if (!consented) {
+    const previous = await getConsent().catch(() => null);
+    return { kind: 'redirect', href: previous ? '/consent' : '/onboarding' };
+  }
+  const role = await getRole().catch(() => null);
+  return { kind: 'ready', role };
+}
+
 export default function RoleSelectScreen() {
-  const [role, setRoleState] = useState<Role | null | undefined>(undefined);
+  const [gate, setGate] = useState<Gate>({ kind: 'loading' });
 
   useEffect(() => {
-    getRole().then(setRoleState, () => setRoleState(null));
+    resolveGate().then(setGate);
   }, []);
 
-  if (role === undefined) {
+  if (gate.kind === 'redirect') return <Redirect href={gate.href} />;
+
+  if (gate.kind === 'loading') {
     return (
       <View style={styles.center}>
         <ActivityIndicator color={colors.accent} />
@@ -24,6 +42,7 @@ export default function RoleSelectScreen() {
     );
   }
 
+  const { role } = gate;
   if (role) return <Redirect href={`/${role}`} />;
 
   const choose = async (selected: Role) => {
@@ -43,7 +62,9 @@ export default function RoleSelectScreen() {
         description="Gelen tüm SMS’leri (kodlar dahil) şifreleyip eşleşmiş cihaza iletir."
         disabled={!senderSupported}
         warning={
-          senderSupported ? undefined : 'Arka plan SMS dinleme yalnızca Android’de desteklenir'
+          senderSupported
+            ? undefined
+            : 'SIM kartın bu iPhone’daysa SMS Drop çalışmaz; iOS SMS okumaya izin vermez. Gönderici olarak SIM takılı bir Android telefon kullan.'
         }
         onPress={() => choose('sender')}
       />
