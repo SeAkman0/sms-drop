@@ -6,6 +6,7 @@ import {
   AppState,
   Linking,
   PermissionsAndroid,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -20,6 +21,9 @@ import { clearPairing, getPairing, parsePairing, savePairing, type Pairing } fro
 
 const TEST_SENDER = 'SMS Drop Test';
 const TEST_BODY = 'Doğrulama kodunuz: 123456. Bu bir test mesajıdır.';
+
+// Ekran açıkken arka plandaki iletim durumunun yenilenme aralığı.
+const STATUS_POLL_MS = 5000;
 
 /** Eşleşmeyi native SMS iletim servisine aktarır; uygulama kapalıyken o kullanır. */
 function configureRelay(pairing: Pairing) {
@@ -115,7 +119,9 @@ function ScanView({ onPaired }: { onPaired: (pairing: Pairing) => Promise<void> 
   );
 }
 
-function describeResult(result: string | null): { label: string; tone: 'success' | 'danger' | 'muted' } {
+type Tone = 'success' | 'warning' | 'danger' | 'muted';
+
+function describeResult(result: string | null): { label: string; tone: Tone } {
   switch (result) {
     case null:
       return { label: 'Henüz mesaj iletilmedi', tone: 'muted' };
@@ -125,6 +131,10 @@ function describeResult(result: string | null): { label: string; tone: 'success'
       return { label: 'Ağ bekleniyor, sırada', tone: 'muted' };
     case 'not_configured':
       return { label: 'Eşleşme bilgisi yok', tone: 'danger' };
+    case 'rate_limited_queued':
+      return { label: 'Hız sınırı aşıldı, sırada bekliyor', tone: 'warning' };
+    case 'rate_limited':
+      return { label: 'Hız sınırı nedeniyle iletilemedi', tone: 'danger' };
     case 'DeviceNotRegistered':
       return { label: 'Alıcı cihaz kayıtlı değil — yeniden eşleştirin', tone: 'danger' };
     default:
@@ -135,6 +145,7 @@ function describeResult(result: string | null): { label: string; tone: 'success'
 function PairedView({ onReset }: { onReset: () => void }) {
   const [smsGranted, setSmsGranted] = useState<boolean | null>(null);
   const [contactsGranted, setContactsGranted] = useState<boolean | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
   const [status, setStatus] = useState<RelayStatus | null>(null);
   const [testing, setTesting] = useState(false);
 
@@ -146,6 +157,7 @@ function PairedView({ onReset }: { onReset: () => void }) {
       setContactsGranted,
       () => setContactsGranted(false)
     );
+    Promise.resolve(SmsRelay?.areNotificationsEnabled() ?? false).then(setNotificationsEnabled);
     Promise.resolve(SmsRelay?.getStatus() ?? null).then(setStatus);
   }, []);
 
@@ -154,7 +166,14 @@ function PairedView({ onReset }: { onReset: () => void }) {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
-    return () => subscription.remove();
+    // İletim arka planda sürer; ekran açıkken hız sınırı gibi değişiklikler de görünsün.
+    const timer = setInterval(() => {
+      Promise.resolve(SmsRelay?.getStatus() ?? null).then(setStatus);
+    }, STATUS_POLL_MS);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
   }, [refresh]);
 
   const requestSms = async () => {
@@ -166,6 +185,21 @@ function PairedView({ onReset }: { onReset: () => void }) {
   const requestContacts = async () => {
     const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_CONTACTS);
     if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) Linking.openSettings();
+    refresh();
+  };
+
+  const requestNotifications = async () => {
+    // Android 13 öncesinde çalışma zamanı izni yok; kapalıysa yalnızca ayarlardan açılır.
+    const result =
+      Number(Platform.Version) >= 33
+        ? await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)
+        : PermissionsAndroid.RESULTS.GRANTED;
+    if (
+      result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ||
+      (result === PermissionsAndroid.RESULTS.GRANTED && !SmsRelay?.areNotificationsEnabled())
+    ) {
+      Linking.openSettings();
+    }
     refresh();
   };
 
@@ -202,6 +236,7 @@ function PairedView({ onReset }: { onReset: () => void }) {
   };
 
   const last = describeResult(status?.lastResult ?? null);
+  const lastResult = status?.lastResult ?? null;
 
   return (
     <Screen>
@@ -212,6 +247,10 @@ function PairedView({ onReset }: { onReset: () => void }) {
           eşleşmiş alıcıya iletilir. Uygulama kapalıyken de çalışır.
         </Text>
       </Card>
+
+      {lastResult === 'rate_limited_queued' || lastResult === 'rate_limited' ? (
+        <RateLimitWarning dropped={lastResult === 'rate_limited'} />
+      ) : null}
 
       {SmsRelay ? (
         <Card>
@@ -236,6 +275,22 @@ function PairedView({ onReset }: { onReset: () => void }) {
                 birlikte şifrelenir; sunucuya açık gitmez.
               </Text>
               <Button title="Rehber İzni Ver" variant="secondary" onPress={requestContacts} />
+            </>
+          ) : null}
+          <StatusRow
+            label="Bildirim izni"
+            value={
+              notificationsEnabled === null ? '…' : notificationsEnabled ? 'Verildi' : 'Verilmedi'
+            }
+            tone={notificationsEnabled ? 'success' : 'warning'}
+          />
+          {notificationsEnabled === false ? (
+            <>
+              <Text style={text.muted}>
+                Önerilir. Hız sınırı aşıldığında ya da bir mesaj iletilemediğinde, uygulama kapalı
+                olsa bile bu telefonda uyarı gösterilir. Bildirimde SMS içeriği yer almaz.
+              </Text>
+              <Button title="Bildirim İzni Ver" variant="secondary" onPress={requestNotifications} />
             </>
           ) : null}
           <StatusRow
@@ -276,6 +331,27 @@ function PairedView({ onReset }: { onReset: () => void }) {
   );
 }
 
+function RateLimitWarning({ dropped }: { dropped: boolean }) {
+  return (
+    <Card style={[styles.warningCard, dropped && styles.dangerCard]}>
+      <Text style={[text.heading, { color: dropped ? colors.danger : colors.warning }]}>
+        {dropped ? 'Mesaj iletilemedi' : 'SMS iletimi gecikiyor'}
+      </Text>
+      <Text style={text.muted}>
+        {dropped
+          ? 'Sunucunun hız sınırı uzun süre aşıldığı için en az bir mesaj alıcıya ulaşmadı. ' +
+            'Kaçan mesajları bu telefonun SMS uygulamasından okuyabilirsiniz.'
+          : 'Kısa sürede çok fazla mesaj gönderildiği için sunucunun hız sınırı aşıldı. ' +
+            'Mesajlar kaybolmadı; sırada bekliyor ve otomatik olarak yeniden gönderilecek.'}
+      </Text>
+      <Text style={text.muted}>
+        Bu telefona beklenmedik sayıda SMS gelmiyorsa, biri Worker adresini kötüye kullanıyor
+        olabilir.
+      </Text>
+    </Card>
+  );
+}
+
 function StatusRow({
   label,
   value,
@@ -283,10 +359,16 @@ function StatusRow({
 }: {
   label: string;
   value: string;
-  tone: 'success' | 'danger' | 'muted';
+  tone: Tone;
 }) {
   const color =
-    tone === 'success' ? colors.success : tone === 'danger' ? colors.danger : colors.textMuted;
+    tone === 'success'
+      ? colors.success
+      : tone === 'warning'
+        ? colors.warning
+        : tone === 'danger'
+          ? colors.danger
+          : colors.textMuted;
   return (
     <View style={styles.statusRow}>
       <Text style={text.body}>{label}</Text>
@@ -318,6 +400,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingVertical: spacing.xs,
   },
+  warningCard: { borderColor: colors.warning, borderWidth: 1 },
+  dangerCard: { borderColor: colors.danger },
   statusValue: { flexShrink: 1, textAlign: 'right', fontSize: 14, fontWeight: '600' },
   spacer: { flex: 1 },
 });

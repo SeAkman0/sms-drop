@@ -28,7 +28,12 @@ class SmsRelayModule : Module() {
     Function("clear") {
       SecureConfig.clear(context)
       RelayStatus.clear(context)
+      RelayAlerts.clear(context)
       SmsRelay.cancelPending(context)
+    }
+
+    Function("areNotificationsEnabled") {
+      RelayAlerts.enabled(context)
     }
 
     Function("isConfigured") {

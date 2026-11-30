@@ -6,5 +6,15 @@
 
   // Zero-log: Workers Logs ve Logpush kapalı.
   "observability": { "enabled": false },
-  "logpush": false
+  "logpush": false,
+
+  // Kötüye kullanıma karşı hız sınırı. Sayaçlar Cloudflare lokasyonu başına, bellekte ve
+  // kısa ömürlüdür; anahtar olarak IP/token'ın SHA-256 özeti verilir (src/index.ts).
+  // "period" yalnızca 10 veya 60 sn olabilir; namespace_id hesapta benzersiz olmalı.
+  "ratelimits": [
+    // İstemci IP'si (IPv6'da /64) başına: dakikada 20 istek.
+    { "name": "IP_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    // Alıcı push token'ı başına: dakikada 10 bildirim.
+    { "name": "TOKEN_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+  ]
 }

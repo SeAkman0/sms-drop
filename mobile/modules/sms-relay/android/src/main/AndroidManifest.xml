@@ -3,6 +3,8 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- Gönderen rehberde kayıtlıysa adı şifreli payload'a eklenir; isteğe bağlı. -->
   <uses-permission android:name="android.permission.READ_CONTACTS" />
+  <!-- Hız sınırı gibi iletim sorunlarında uyarı (Android 13+ çalışma zamanı izni); isteğe bağlı. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
   <application>
     <!-- Manifest'te kayıtlı olduğu için uygulama kapalıyken de SMS_RECEIVED yayınını alır. -->

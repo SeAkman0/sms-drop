@@ -13,6 +13,7 @@ class RelayWorker(context: Context, params: WorkerParameters) : Worker(context, 
 
     return when (val result = RelayClient.send(config.workerUrl, body)) {
       is SendResult.Ok -> {
+        RelayAlerts.resolved(applicationContext)
         RelayStatus.record(applicationContext, "ok")
         Result.success()
       }
@@ -21,10 +22,16 @@ class RelayWorker(context: Context, params: WorkerParameters) : Worker(context, 
         Result.failure()
       }
       is SendResult.Retry -> {
+        val rateLimited = result.reason == RelayClient.RATE_LIMITED
         if (runAttemptCount >= MAX_ATTEMPTS) {
+          if (rateLimited) RelayAlerts.dropped(applicationContext)
           RelayStatus.record(applicationContext, result.reason)
           Result.failure()
         } else {
+          if (rateLimited) {
+            RelayAlerts.rateLimited(applicationContext)
+            RelayStatus.record(applicationContext, RelayClient.RATE_LIMITED_QUEUED)
+          }
           Result.retry()
         }
       }

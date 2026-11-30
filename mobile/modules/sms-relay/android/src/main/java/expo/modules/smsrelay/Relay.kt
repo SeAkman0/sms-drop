@@ -146,6 +146,11 @@ internal sealed class SendResult {
 }
 
 internal object RelayClient {
+  /** Worker'ın 429 yanıtındaki hata kodu. */
+  const val RATE_LIMITED = "rate_limited"
+  /** Hız sınırına takılıp kuyrukta bekleyen mesajın durumu; ağ beklemesinden ("queued") ayrı. */
+  const val RATE_LIMITED_QUEUED = "rate_limited_queued"
+
   private val RETRYABLE_ERRORS = setOf("upstream_error", "internal_error", "MessageRateExceeded")
 
   fun send(workerUrl: String, body: String): SendResult {
@@ -167,7 +172,12 @@ internal object RelayClient {
         ?.let { runCatching { JSONObject(it).optString("error") }.getOrNull() }
         ?.takeIf { it.isNotEmpty() }
         ?: "HTTP $code"
-      if (code >= 500 && error in RETRYABLE_ERRORS) SendResult.Retry(error) else SendResult.Fail(error)
+      // 429: Worker'ın hız sınırı; mesaj kaybolmasın, kuyruktan geri çekilerek denensin.
+      if (code == 429 || (code >= 500 && error in RETRYABLE_ERRORS)) {
+        SendResult.Retry(error)
+      } else {
+        SendResult.Fail(error)
+      }
     } catch (e: IOException) {
       SendResult.Retry("network")
     } finally {
@@ -224,11 +234,19 @@ internal object SmsRelay {
     }
 
     return when (val result = RelayClient.send(config.workerUrl, requestBody)) {
-      is SendResult.Ok -> record(context, "ok")
+      is SendResult.Ok -> {
+        RelayAlerts.resolved(context)
+        record(context, "ok")
+      }
       is SendResult.Fail -> record(context, result.reason)
       is SendResult.Retry -> {
         enqueue(context, requestBody)
-        record(context, "queued")
+        if (result.reason == RelayClient.RATE_LIMITED) {
+          RelayAlerts.rateLimited(context)
+          record(context, RelayClient.RATE_LIMITED_QUEUED)
+        } else {
+          record(context, "queued")
+        }
       }
     }
   }

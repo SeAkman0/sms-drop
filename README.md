@@ -4,7 +4,7 @@ Android telefona gelen SMS'leri (doğrulama kodları dahil) **uçtan uca şifrel
 
 - **Gönderici (Android, SIM takılı):** Gelen her SMS'i göndereni ve tüm içeriğiyle telefonda şifreler ve iletir. Uygulama kapalıyken de çalışır.
 - **Alıcı (iPhone):** Şifreyi **yalnızca kendi içinde** çözer. Bildirimde gönderen ve mesaj görünür; uygulamada mesajlar SMS uygulaması gibi göndericiye göre sohbetlere ayrılır, doğrulama kodları tek dokunuşla kopyalanır.
-- **Sunucu (Cloudflare Worker):** Şifreli paketi Expo'nun push servisine iletir. **Veritabanı yok, log yok, mesajı okuyamaz.**
+- **Sunucu (Cloudflare Worker):** Şifreli paketi Expo'nun push servisine iletir. **Veritabanı yok, log yok, mesajı okuyamaz.** Kötüye kullanıma karşı [hız sınırı](#hız-sınırı-limitleri) vardır: IP başına dakikada 20 istek, alıcı başına dakikada 10 bildirim.
 
 > **Kısaca:** Şifreleme anahtarı yalnızca iki telefonunuzda bulunur ve internetten hiç geçmez. Aradaki bütün sunucular (Cloudflare, Expo, Apple) mesajın yalnızca şifreli hâlini görür.
 
@@ -403,6 +403,7 @@ Sohbetler uygulamanın `Documents` klasöründe tek bir şifreli dosyada durur:
 - Aynı dosyada Cloudflare'in log servisleri **kapalı**: `"observability": { "enabled": false }` ve `"logpush": false`.
 - `worker/src/index.ts` dosyasında **tek bir `console.*` çağrısı bile yok**. Hata durumunda bile istek verisi hiçbir yere yazılmaz, yalnızca genel bir hata kodu döner.
 - Modül düzeyinde durum (global değişken, önbellek, sayaç) **yok**. Her istek bağımsız işlenir.
+- Tek bağlı servis Cloudflare'in **hız sınırlayıcısıdır** (`ratelimits`). Sayaçları lokasyon başına bellekte tutar ve en fazla 60 sn yaşatır. Anahtar olarak ham IP ya da push token değil, **SHA-256 özeti** verilir (bkz. [Hız sınırı](#hız-sınırı)).
 - Expo'nun hata mesajı token'ı içerdiği için istemciye **yalnızca hata kodu** (ör. `DeviceNotRegistered`) döndürülür.
 
 Cloudflare'in kendi panelinde yalnızca **toplam istek sayısı, durum kodları ve işlem süresi** gibi istatistikler görünür. Bu istatistikler istek içeriğini içermez.
@@ -448,7 +449,8 @@ flowchart TD
 - **Uygulama kapalıyken çalışma:** `SmsReceiver` manifest'te kayıtlıdır (`priority=999`, yalnızca `BROADCAST_SMS` izinli sistem gönderebilir). Android, uygulama kapalı olsa da bu alıcıyı uyandırır. JS motoru hiç çalışmaz; her şey Kotlin tarafında olur.
 - **Rehber araması:** `READ_CONTACTS` izni verilmişse gönderen numarası `ContactsContract.PhoneLookup` ile rehberde aranır. Android'in eşleştirmesi kayıt biçimine ve cihazın ülke ayarına bağlı olduğundan (ör. `+90555…` ile gelen SMS, `0555…` olarak kayıtlı kişiyi bulamayabilir) numara sırayla şu biçimlerde denenir: olduğu gibi, SIM ülkesine göre uluslararası biçim (`+90…`), `0` + son 10 hane, son 10 hane. Kişi bulunursa adı (en fazla 100 karakter) payload'a `name` olarak eklenir. İzin isteğe bağlıdır; verilmezse ya da gönderen "AKBANK" gibi harf içeriyorsa arama yapılmaz. Kişi adı Android'de **hiçbir yere kaydedilmez**, yalnızca o mesajın şifreli paketine girer (`Relay.kt → ContactLookup`).
 - **Zaman bütçesi:** Yayın alıcıları kısa süre çalışabildiği için `goAsync()` kullanılır. İlk 4 saniye içinde doğrudan gönderim denenir; süre aşılırsa kalan mesajlar doğrudan kuyruğa yazılır.
-- **Geçici hatalar** (yeniden denenir): Ağ hatası, ya da 5xx yanıtla gelen `upstream_error`, `internal_error`, `MessageRateExceeded`.
+- **Geçici hatalar** (yeniden denenir): Ağ hatası, Worker'ın hız sınırı (`429 rate_limited`), ya da 5xx yanıtla gelen `upstream_error`, `internal_error`, `MessageRateExceeded`.
+- **Hız sınırı uyarısı:** Worker `429 rate_limited` dönerse durum `rate_limited_queued` olur ve Android'de bir sistem bildirimi çıkar ("SMS iletimi gecikiyor"). Bildirim sabit kimlikle yerinde güncellenir, art arda çıkmaz. Sonraki ilk başarılı iletimde kendiliğinden kalkar. Mesaj 8 denemede de iletilemezse ayrı ve kalıcı bir "SMS iletilemedi" bildirimi çıkar. Bildirimlerde SMS içeriği ve gönderen **yer almaz** (`RelayAlerts.kt`). Bildirim izni isteğe bağlıdır; verilmezse uyarı yalnızca Gönderici ekranında görünür.
 - **Kalıcı hatalar** (denenmez): `DeviceNotRegistered`, `invalid_token` vb. Gönderici ekranında durum olarak görünür; `DeviceNotRegistered` genelde iPhone'da uygulamanın silindiğini, yeniden eşleştirme gerektiğini gösterir.
 - **Kuyruktaki veri:** Yalnızca Worker'a gidecek hazır istek gövdesi, yani **şifreli** paket tutulur. Eşleşme sıfırlanırsa bekleyen işler iptal edilir.
 - **Test:** Gönderici ekranındaki **"Test SMS Gönder"** butonu gerçek SMS ile birebir aynı yoldan geçer (gönderen `SMS Drop Test`).
@@ -483,10 +485,28 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 
 **Doğrulama sırası:**
 
-1. `Content-Length` başlığı ya da gerçek gövde 4096 byte'tan büyükse → `413 payload_too_large`
-2. Geçerli bir JSON nesnesi değilse → `400 invalid_json`
-3. `expoPushToken`, `ExponentPushToken[…]` biçiminde değilse → `400 invalid_token`
-4. `encryptedPayload` veya `iv` boş/eksikse → `400 invalid_payload`
+1. İstemci IP'si dakikadaki sınırı aştıysa → `429 rate_limited` (gövde hiç okunmaz)
+2. `Content-Length` başlığı ya da gerçek gövde 4096 byte'tan büyükse → `413 payload_too_large`
+3. Geçerli bir JSON nesnesi değilse → `400 invalid_json`
+4. `expoPushToken`, `ExponentPushToken[…]` biçiminde değilse → `400 invalid_token`
+5. `encryptedPayload` veya `iv` boş/eksikse → `400 invalid_payload`
+6. Bu push token'a giden bildirimler dakikadaki sınırı aştıysa → `429 rate_limited`
+
+### Hız sınırı
+
+Worker herkese açık olduğu için iki sınır uygulanır (`worker/wrangler.jsonc → ratelimits`):
+
+| Sınır | Anahtar | Değer | Neye karşı? |
+|---|---|---|---|
+| `IP_LIMITER` | İstemci IP'si; IPv6'da ilk 64 bit (`/64`) | Dakikada 20 istek | Tek kaynaktan gelen istek seli. IPv6'da tek bir ev/cihaz koca bir `/64` bloğu kullanır; adres adres sayılsa sınır kolayca aşılırdı. |
+| `TOKEN_LIMITER` | Alıcının push token'ı | Dakikada 10 bildirim | Push token'ı ele geçiren birinin çok sayıda IP'den tek bir iPhone'a bildirim yağdırması |
+
+- Anahtarlar sınırlayıcıya **SHA-256 özeti** olarak verilir; ham IP ya da token Worker'dan başka hiçbir yere geçmez.
+- Sınır aşılırsa yanıt `429 {"error":"rate_limited"}` ve `Retry-After: 60` olur. Android bunu geçici hata sayar, mesaj kuyruğa alınıp üstel beklemeyle yeniden denenir. Yani meşru bir SMS patlaması mesaj kaybettirmez, yalnızca geciktirir. Kullanıcı Android'de bildirimle ve Gönderici ekranındaki uyarıyla haberdar edilir (bkz. [Android iletim hattı](#10-android-iletim-hattı)).
+- iPhone'a ayrıca uyarı **gönderilmez**: Uyarının gideceği yol tam da sınırlanan yoldur ve Worker durumsuz olduğu için "ilk aşımda bir kez haber ver" diyemez. Gecikmeli mesajlar iPhone'a ulaştığında asıl SMS saatiyle sıralanır.
+- Sınırlayıcının kendisi hata verirse istek **geçirilir**. Koruma, mesaj iletiminin önüne geçmemeli.
+- Cloudflare'in sayaçları lokasyon başına ve "nihai tutarlı" çalışır; sınır kesin değil yaklaşıktır. Amaç kötüye kullanımı pahalılaştırmaktır.
+- Değerleri değiştirmek için `wrangler.jsonc`'deki `limit` alanını düzenleyip yeniden dağıtın. `period` yalnızca `10` ya da `60` olabilir.
 
 **Expo'ya iletilen push:**
 
@@ -513,6 +533,7 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 | `400` | `{"error":"invalid_json" \| "invalid_token" \| "invalid_payload"}` | Hatalı istek |
 | `404` / `405` | `{"error":"not_found" \| "method_not_allowed"}` | Yanlış adres veya yöntem |
 | `413` | `{"error":"payload_too_large"}` | Gövde 4 KB'tan büyük |
+| `429` | `{"error":"rate_limited"}` | IP ya da push token başına hız sınırı aşıldı; `Retry-After: 60` (Android tekrar dener) |
 | `502` | `{"error":"DeviceNotRegistered"}` vb. | Expo reddetti (ör. alıcı uygulama silinmiş) |
 | `502` | `{"error":"upstream_error"}` | Expo'ya ulaşılamadı (Android tekrar dener) |
 | `500` | `{"error":"internal_error"}` | Beklenmeyen hata (Android tekrar dener) |
@@ -544,6 +565,31 @@ Token kodda ya da `wrangler.jsonc` içinde değil, Cloudflare'in şifreli secret
 | Bellek | 128 MB | Birkaç KB |
 
 **Limit aşılırsa** o gün Worker hata döner, ücret **kesilmez**. Sayaç her gün UTC 00:00'da sıfırlanır.
+
+### Hız sınırı limitleri
+
+Worker herkese açık olduğu için iki sınır uygulanır. Ayrıntılı işleyiş: [Bölüm 11 → Hız sınırı](#hız-sınırı).
+
+| Sınır | Neye göre sayılır? | Limit | Pencere | Ayar |
+|---|---|---|---|---|
+| **IP başına** | İsteği atan cihazın IP'si (IPv6'da ilk 64 bit, yani tüm ev/hat tek sayılır) | **20 istek** | 60 sn | `IP_LIMITER` |
+| **Alıcı başına** | Hedef iPhone'un push token'ı | **10 bildirim** | 60 sn | `TOKEN_LIMITER` |
+
+Bir isteğin geçmesi için **ikisinin de** aşılmamış olması gerekir. Normal kullanımda gönderici telefon tek IP'den tek alıcıya gönderdiği için belirleyici olan **dakikada 10 SMS** sınırıdır.
+
+**Pratikte ne olur?**
+
+| Durum | Sonuç |
+|---|---|
+| Dakikada 10 veya daha az SMS | Hepsi anında iletilir. Kişisel kullanımda neredeyse her zaman böyledir. |
+| Bir dakikada 15 SMS (ör. aynı anda birçok doğrulama kodu) | İlk 10'u anında gider. Kalan 5'i Android'de kuyruğa girer ve 15 sn, 30 sn, 60 sn… aralıklarla yeniden denenir; genelde **1-2 dakika** içinde iletilir. Android'de "SMS iletimi gecikiyor" bildirimi çıkar. |
+| Sınır uzun süre dolu kalıyor (ör. biri Worker'ı kötüye kullanıyor) | Mesaj, aralıklar ikiye katlanarak yaklaşık **1 saat** boyunca denenir. Yine gidemezse düşer ve Android'de "SMS iletilemedi" bildirimi çıkar. SMS'in aslı Android'in SMS uygulamasında durur. |
+
+- Sayaçlar Cloudflare lokasyonu başına tutulur ve yaklaşıktır; sınır birkaç istek esneyebilir.
+- Reddedilen istekler de sayaca girer. Kuyruktaki mesajların yeniden denemeleri bu yüzden sınırı biraz daha uzun süre dolu tutabilir; artan bekleme aralıkları bunu dengeler.
+- Değiştirmek için `worker/wrangler.jsonc` → `ratelimits` içindeki `limit` değerlerini düzenleyip `npm run deploy` ile yeniden dağıtın. `period` yalnızca `10` ya da `60` olabilir.
+
+> ⚠️ Worker içindeki [hız sınırı](#hız-sınırı) Expo'ya giden bildirimleri ve iPhone'u korur, ama **günlük 100.000 istek kotasını korumaz**. `429` dönen istek de Worker çalıştığı için kotaya sayılır. Kotayı korumak için isteğin Worker'a hiç ulaşmadan durdurulması gerekir: Worker'ı kendi alan adınıza (Custom Domain) bağlayıp **Security → WAF → Rate limiting rules** altında `/relay` yolu için IP başına bir kural ekleyin (ücretsiz planda 1 kural, 10 sn'lik pencere). WAF'ın engellediği istekler Worker'ı çalıştırmaz. `*.workers.dev` adreslerine WAF kuralı uygulanamaz.
 
 ### Expo, Apple ve dağıtım
 
@@ -604,7 +650,7 @@ Panoya kopyalanan her şey gibi diğer uygulamalar tarafından okunabilir. Aynı
 - iPhone'da **bildirimler kapalıysa** eklenti çalışmaz. Bu durumda uygulama kapalıyken gelen mesajlar alınamaz.
 - Bazı Android üreticileri (Xiaomi, Samsung vb.) arka plandaki uygulamaları agresif kapatır. Uygulamadaki **"Pil Optimizasyonunu Kapat"** ile muaf tutun.
 - `RECEIVE_SMS`, Google Play'de kısıtlı bir izindir. Kişisel kullanım ve APK ile kurulum için sorun yoktur, ancak Play Store'da yayınlamak için Google'dan ayrıca onay gerekir. Aynı izin yüzünden **Play Protect** APK kurulumunu engelleyebilir (bkz. [Sorun giderme](#18-sorun-giderme)).
-- Worker herkese açıktır. Adresini ve push token'ınızı bilen biri iPhone'unuza (çözülemeyen) bildirim gönderebilir ya da günlük istek kotasını doldurmaya çalışabilir.
+- Worker herkese açıktır. Adresini ve push token'ınızı bilen biri iPhone'unuza (çözülemeyen) bildirim gönderebilir ya da günlük istek kotasını doldurmaya çalışabilir. [Hız sınırı](#hız-sınırı) bunu IP başına dakikada 20, alıcı başına dakikada 10 istekle sınırlar. Çok sayıda IP kullanan dağıtık bir saldırıyı ve Workers kotasının tüketilmesini tek başına durduramaz (bkz. [Kullanım limitleri](#12-kullanım-limitleri)).
 - `app.json` içindeki `ITSAppUsesNonExemptEncryption: false` beyanı TestFlight'taki şifreleme sorusunu atlar. Uygulama kendi AES şifrelemesini kullandığı için App Store'da yayın öncesinde bu beyan gözden geçirilmelidir.
 
 ---
@@ -649,6 +695,7 @@ sms-drop/
     │       └── src/main/java/expo/modules/smsrelay/
     │           ├── SmsReceiver.kt  #     SMS_RECEIVED yakalama
     │           ├── Relay.kt        #     payload, şifreleme, HTTP, durum
+    │           ├── RelayAlerts.kt  #     hız sınırı / iletilemedi bildirimleri
     │           ├── RelayWorker.kt  #     WorkManager yeniden deneme
     │           ├── SecureConfig.kt #     Keystore ile şifreli yapılandırma
     │           └── SmsRelayModule.kt #   JS köprüsü
@@ -786,7 +833,10 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 | Gönderici durumu: `DeviceNotRegistered` | iPhone'da uygulama silinmiş ya da push token değişmiş | iPhone'da Eşleştir → QR'ı yeniden okutun |
 | Gönderici durumu: `queued` | İnternet yok ya da Expo'ya geçici olarak ulaşılamıyor | Bağlantı gelince otomatik denenir (en fazla 8 kez) |
 | iPhone: Bildirim hiç gelmiyor | APNs anahtarı Expo'ya yüklenmemiş, bildirim izni kapalı ya da eşleşme eski token'la yapılmış | [iPhone kurulumu](#iphone-xcode--testflight) 2. adımı kontrol edin, izni açın, yeniden eşleştirin |
-| iPhone: "Yeni SMS / Görüntülemek için dokun" görünüyor | Eklenti şifreyi çözemedi: derlemede eklenti yok, App Group iki hedefte de açık değil ya da anahtar farklı | Güncel derleme kurun; Xcode'da iki hedefte App Groups'u kontrol edin; yeniden eşleştirin |
+| Gönderici: "Hız sınırı aşıldı, sırada bekliyor" / "SMS iletimi gecikiyor" bildirimi | Worker'ın hız sınırı aşıldı; mesajlar kuyrukta | Bir şey yapmanız gerekmez, otomatik iletilir. Telefona olağandışı sayıda SMS gelmiyorsa Worker adresi kötüye kullanılıyor olabilir |
+| Gönderici: "Hız sınırı nedeniyle iletilemedi" / "SMS iletilemedi" bildirimi | Sınır yaklaşık 1 saat süren yeniden denemeler boyunca açılmadı, mesaj düştü | Kaçan mesajı Android'in SMS uygulamasından okuyun; sürüyorsa `wrangler.jsonc`'deki limitleri ve WAF kuralını gözden geçirin |
+| iPhone: "Yeni SMS / Görüntülemek için dokun" görünüyor | Bildirim eklentisi çalışmadı: derlemede eklenti yok | Güncel derleme kurun |
+| iPhone: "Çözülemeyen mesaj" görünüyor | Eklenti çalıştı ama şifreyi çözemedi: alıcıda anahtar yenilenmiş, gönderici eski QR'la eşleşmiş ya da App Group iki hedefte de açık değil | Göndericide eşleşmeyi sıfırlayıp güncel QR'ı okutun; Xcode'da iki hedefte App Groups'u kontrol edin |
 | iPhone: Ana ekranda / bildirimde Expo'nun varsayılan ikonu | Kurulu derleme, `assets/icon.png` güncellenmeden önce alınmış ya da `ios/` eski kalmış | `npx expo prebuild --platform ios --clean` ile yeniden üretip derleyin; ikon değişmezse iPhone'u yeniden başlatın |
 | Xcode: `node: command not found` | Xcode, Homebrew ile kurulan Node'u bulamıyor | `echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local` |
 | TestFlight yüklemesi reddedildi (derleme numarası) | Aynı `buildNumber` daha önce yüklenmiş | `app.json` → `ios.buildNumber` değerini artırıp yeniden prebuild + Archive |
