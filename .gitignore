@@ -1,0 +1,60 @@
+# ─── Claude / AI asistan dosyaları ───────────────────────────
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+
+# ─── Ortam değişkenleri ──────────────────────────────────────
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# ─── Bağımlılıklar ───────────────────────────────────────────
+node_modules/
+
+# ─── Expo / Metro (mobile) ───────────────────────────────────
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+
+# Prebuild ile üretilen native klasörler
+mobile/ios/
+mobile/android/
+mobile/modules/*/android/build/
+mobile/modules/*/ios/build/
+.kotlin/
+
+# ─── İmza anahtarları ve kimlik bilgileri ────────────────────
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+credentials.json
+
+# ─── Derleme çıktıları ───────────────────────────────────────
+*.apk
+*.aab
+*.ipa
+*.orig.*
+*.tsbuildinfo
+
+# ─── Cloudflare Worker ───────────────────────────────────────
+.wrangler/
+
+# ─── Loglar ──────────────────────────────────────────────────
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# ─── Editör / işletim sistemi ────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
