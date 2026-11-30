@@ -74,9 +74,9 @@ Adım adım:
 
 | Bileşen | Teknoloji | Görev | Kaynak |
 |---|---|---|---|
-| Gönderici uygulaması | Expo (React Native) + Kotlin native modül | SMS yakalama, şifreleme, iletim, yeniden deneme | `mobile/mobile/modules/sms-relay` |
-| Alıcı uygulaması | Expo (React Native) | Eşleştirme QR'ı, sohbetler, şifreli arşiv | `mobile/mobile/src` |
-| Bildirim eklentisi | Swift, `CryptoKit` | Push'u bildirim gösterilmeden önce çözmek | `mobile/mobile/targets/notification-service` |
+| Gönderici uygulaması | Expo (React Native) + Kotlin native modül | SMS yakalama, şifreleme, iletim, yeniden deneme | `mobile/modules/sms-relay` |
+| Alıcı uygulaması | Expo (React Native) | Eşleştirme QR'ı, sohbetler, şifreli arşiv | `mobile/src` |
+| Bildirim eklentisi | Swift, `CryptoKit` | Push'u bildirim gösterilmeden önce çözmek | `mobile/targets/notification-service` |
 | Röle sunucusu | Cloudflare Worker (TypeScript) | Doğrulayıp Expo Push'a aktarmak | `worker/src/index.ts` |
 | Push altyapısı | Expo Push Service + Apple APNs | iPhone'a teslim | (dış servis) |
 
@@ -604,7 +604,7 @@ sms-drop/
 ├── worker/                         # Cloudflare Worker (stateless, zero-log)
 │   ├── src/index.ts                #   /relay ve /health
 │   └── wrangler.jsonc              #   depolama yok, log kapalı
-└── mobile/mobile/                  # Expo uygulaması (SDK 58, Expo Router)
+└── mobile/                         # Expo uygulaması (SDK 58, Expo Router)
     ├── app.json                    #   bundle ID, App Group, ikonlar, buildNumber
     ├── eas.json                    #   EAS derleme profilleri (development / preview / production)
     ├── .env                        #   EXPO_PUBLIC_WORKER_URL
@@ -673,7 +673,7 @@ curl https://sms-drop-relay.smsdrop.workers.dev/health
 
 ### Ortam değişkeni
 
-`mobile/mobile/.env`:
+`mobile/.env`:
 
 ```
 EXPO_PUBLIC_WORKER_URL=https://sms-drop-relay.smsdrop.workers.dev
@@ -684,7 +684,7 @@ Aynı değer EAS derlemeleri için `eas.json` içinde de tanımlıdır. Bu adres
 ### Android (EAS)
 
 ```bash
-cd mobile/mobile
+cd mobile
 npm ci
 npx eas-cli@latest build --platform android --profile preview       # bağımsız APK
 npx eas-cli@latest build --platform android --profile development   # dev client (Metro gerekir)
@@ -706,7 +706,7 @@ npx eas-cli@latest build --platform android --profile development   # dev client
 **Her sürümde:**
 
 ```bash
-cd sms-drop/mobile/mobile
+cd sms-drop/mobile
 git pull
 npm ci
 npx expo prebuild --platform ios --clean
@@ -738,7 +738,7 @@ npx expo start
 ## 17. Testler ve kontroller
 
 ```bash
-cd mobile/mobile
+cd mobile
 npm test              # şifreleme + mesaj mantığı (Kotlin/Swift biçim uyumu dahil)
 npx tsc --noEmit
 npx expo lint
