@@ -20,7 +20,7 @@ function fromNotification(notification: Notifications.Notification): EncryptedIt
 }
 
 /** Uygulama kapalıyken gelenler: extension'ın inbox'ı + Bildirim Merkezi'nde duranlar. */
-async function syncPending() {
+export async function syncPending() {
   const key = await getOrCreateReceiverKey();
 
   const inbox = await readInbox();

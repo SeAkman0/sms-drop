@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { Button, Card, Screen, text } from '../components/ui';
+import { syncPending } from '../state/useReceiverSync';
 import { colors, radius, spacing } from '../theme';
 import { PushSetupError, registerForPushToken } from '../utils/notifications';
-import { getOrCreateReceiverKey } from '../utils/storage';
+import { getOrCreateReceiverKey, rotateReceiverKey } from '../utils/storage';
 
 type Setup =
   | { state: 'loading' }
@@ -26,6 +27,7 @@ async function loadSetup(): Promise<Setup> {
 
 export default function PairingScreen() {
   const [setup, setSetup] = useState<Setup>({ state: 'loading' });
+  const [rotating, setRotating] = useState(false);
 
   useEffect(() => {
     loadSetup().then(setSetup);
@@ -35,6 +37,33 @@ export default function PairingScreen() {
     setSetup({ state: 'loading' });
     loadSetup().then(setSetup);
   }, []);
+
+  const rotate = async () => {
+    setRotating(true);
+    try {
+      // Eski anahtarla şifrelenmiş, henüz arşive alınmamış mesajlar kaybolmasın.
+      await syncPending().catch(() => {});
+      const secretKey = await rotateReceiverKey();
+      setSetup((current) => (current.state === 'ready' ? { ...current, secretKey } : current));
+    } catch {
+      Alert.alert('Anahtar yenilenemedi', 'Lütfen tekrar deneyin.');
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  const confirmRotate = () => {
+    Alert.alert(
+      'Anahtarı yenile',
+      'Yeni bir şifreleme anahtarı oluşturulacak. Bu QR kodu daha önce okutmuş tüm cihazların ' +
+        'mesajları artık çözülemez. Gönderici telefonda eşleşmeyi sıfırlayıp yeni QR kodu ' +
+        'okutmanız gerekir. Alınmış mesajlar korunur.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        { text: 'Yenile', style: 'destructive', onPress: rotate },
+      ]
+    );
+  };
 
   return (
     <Screen>
@@ -70,6 +99,21 @@ export default function PairingScreen() {
           </>
         )}
       </Card>
+      {setup.state === 'ready' ? (
+        <Card>
+          <Text style={text.heading}>Anahtarı yenile</Text>
+          <Text style={text.muted}>
+            QR kodun başkası tarafından görüldüğünden şüpheleniyorsanız anahtarı yenileyin. Eski
+            anahtarla yapılan tüm eşleşmeler geçersiz olur.
+          </Text>
+          <Button
+            title="Anahtarı Yenile"
+            variant="danger"
+            onPress={confirmRotate}
+            loading={rotating}
+          />
+        </Card>
+      ) : null}
     </Screen>
   );
 }

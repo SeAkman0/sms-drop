@@ -43,6 +43,10 @@ class NotificationService: UNNotificationServiceExtension {
       content.subtitle = message.name != nil ? message.from : ""
       content.body = message.body
       content.threadIdentifier = threadKey(message.from)
+    } else {
+      // Çoğunlukla anahtar yenilendikten sonra eski eşleşmeyle gönderilmiş mesajdır.
+      content.title = "Çözülemeyen mesaj"
+      content.body = "Gönderici eski anahtarı kullanıyor olabilir. Yeniden eşleştirin."
     }
     contentHandler(content)
   }

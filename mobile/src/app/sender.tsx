@@ -1,5 +1,4 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
-import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -79,13 +78,6 @@ function ScanView({ onPaired }: { onPaired: (pairing: Pairing) => Promise<void> 
     await onPaired(pairing);
   };
 
-  // Yalnızca geliştirme: kamerası olmayan emülatörde test için.
-  const pasteFromClipboard = async () => {
-    const pairing = parsePairing(await Clipboard.getStringAsync());
-    if (pairing) await onPaired(pairing);
-    else setError('Panodaki metin geçerli bir eşleştirme JSON’u değil.');
-  };
-
   if (!permission) {
     return (
       <View style={styles.center}>
@@ -119,13 +111,6 @@ function ScanView({ onPaired }: { onPaired: (pairing: Pairing) => Promise<void> 
         </Card>
       )}
       {error ? <Text style={text.error}>{error}</Text> : null}
-      {__DEV__ ? (
-        <Button
-          title="Panodan Eşleştir (geliştirici)"
-          variant="secondary"
-          onPress={pasteFromClipboard}
-        />
-      ) : null}
     </Screen>
   );
 }

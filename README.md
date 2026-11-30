@@ -99,7 +99,7 @@ Tek bir Expo uygulaması iki rolü de içerir. İlk açılışta rol seçilir: *
 ### Neye karşı korumaz?
 
 - **Kilidi açık ve ele geçirilmiş bir telefon.** Kilidi açık iPhone'da mesajlar okunabilir.
-- **QR kodun fotoğrafı.** QR, anahtarın kendisini içerir (bkz. [Eşleştirme](#5-eşleştirme)).
+- **QR kodun fotoğrafı.** QR, anahtarın kendisini içerir (bkz. [Eşleştirme](#5-eşleştirme)). Sızdığından şüpheleniliyorsa iPhone'da **Anahtarı Yenile** ile eski anahtar geçersiz kılınır.
 - **Üst veri (metadata).** Bir bildirimin hangi cihaza, hangi saatte gönderildiği aradaki servislerce görülebilir. Mesaj sayısı ve zamanlaması gizlenmez.
 - **Kilit ekranı.** Çözülen bildirim, iOS ayarlarına göre kilit ekranında görünebilir.
 
@@ -164,9 +164,21 @@ Eşleştirme, iki telefonun aynı gizli anahtarı **internet kullanmadan** payla
    - `expo-secure-store` (`sender.pairing`): Arayüzün kullandığı kopya.
    - Native modülün deposu (`SecureConfig`): Uygulama kapalıyken `SmsReceiver`'ın kullandığı kopya. Keystore anahtarıyla AES-256-GCM şifrelenmiş olarak `SharedPreferences`'ta durur.
 
-Anahtar bir telefondan diğerine **yalnızca ışıkla, kamera üzerinden** aktarılır. Hiçbir sunucuya gönderilmez, hiçbir yerde log'lanmaz. (Kamerası olmayan emülatör için bir "Panodan Eşleştir" butonu vardır, ama yalnızca geliştirme derlemelerinde görünür.)
+Anahtar bir telefondan diğerine **yalnızca ışıkla, kamera üzerinden** aktarılır. Hiçbir sunucuya gönderilmez, hiçbir yerde log'lanmaz, panoya da hiç düşmez. (Panodan eşleştirme bilinçli olarak yoktur: panodaki veriyi klavyeler, pano geçmişi ve senkronizasyon özellikleri okuyabilir. Emülatörde test için AVD ayarlarında arka kamerayı bilgisayarın web kamerasına (`Webcam0`) bağlayıp QR'ı ona gösterin.)
 
 > ⚠️ QR kod anahtarın kendisini içerir. Fotoğrafını çektirmeyin, ekran görüntüsünü paylaşmayın.
+
+### Anahtarı yenileme
+
+iPhone'da **Eşleştir → Anahtarı Yenile** yeni bir eşleşme anahtarı üretir ve QR'ı onunla yeniler:
+
+1. Inbox'ta ve Bildirim Merkezi'nde bekleyen şifreli mesajlar önce **eski anahtarla** çözülüp arşive alınır.
+2. Eski anahtar Keychain'den silinir (eski sürümden kalan App Group'suz kopya dahil), yerine yenisi yazılır.
+3. Eski QR'ı okutmuş her cihaz bundan sonra çözülemeyen paketler gönderir. Bildirim eklentisi bunları "Çözülemeyen mesaj" olarak gösterir, arşive eklenmezler.
+
+Arşiv ayrı bir anahtarla (`receiver.storageKey`) şifrelendiği için daha önce alınmış mesajlar etkilenmez. Yenilemeden sonra meşru göndericide **Eşleşmeyi Sıfırla** deyip yeni QR'ı okutun. Gönderici, alıcının anahtarı değiştirdiğini kendisi fark edemez; Expo push'u kabul ettiği sürece durum "İletildi" görünür.
+
+> Yenileme push token'ı değiştirmez (token cihaza ve kuruluma bağlıdır). Eski QR'a sahip biri hâlâ bildirim tetikleyebilir, ama içerik üretemez ve okuyamaz.
 
 **Yeniden eşleştirme gerektiren durumlar:** iPhone'a yeni bir derleme türü kurmak (ör. development build'den TestFlight'a geçmek) push token'ı değiştirir. Android uygulamasını kaldırıp kurmak da eşleşme bilgisini siler. Her iki durumda QR'ı yeniden okutun.
 
@@ -569,7 +581,7 @@ Açık hâlde hayır. Ad yalnızca SMS geldiğinde ve yalnızca o gönderen içi
 Paket gerçek olduğu için çözülür, ama içindeki `id` arşivde zaten varsa **ikinci kez eklenmez**. Mesajı arşivden sildiyseniz, aynı paket yeniden gönderilirse tekrar görünebilir. Sistem mesajların tazeliğini ayrıca doğrulamaz.
 
 **QR kodun fotoğrafı çekilirse ne olur?**
-QR kod anahtarı içerdiği için o kişi sahte mesaj üretebilir. Ayrıca şifreli paketleri bir şekilde ele geçirebilirse onları da çözebilir. Böyle bir şüphe varsa Android'de **"Eşleşmeyi Sıfırla"**yı kullanın ve yeniden eşleştirin.
+QR kod anahtarı içerdiği için o kişi sahte mesaj üretebilir. Ayrıca şifreli paketleri bir şekilde ele geçirebilirse onları da çözebilir. Böyle bir şüphe varsa iPhone'da **Eşleştir → Anahtarı Yenile** ile eski anahtarı geçersiz kılın, ardından Android'de **"Eşleşmeyi Sıfırla"** deyip yeni QR'ı okutun. Yalnızca Android'de sıfırlamak yetmez, çünkü sızan anahtar iPhone'da geçerli kalır.
 
 **Telefonum çalınırsa?**
 Anahtar ve mesaj arşivi iOS Keychain ile Data Protection'ın koruması altındadır. Telefonun kilidini açamayan biri bunlara erişemez. Anahtar `THIS_DEVICE_ONLY` olarak saklandığı için yedeklerden başka bir cihaza geri yüklenemez.

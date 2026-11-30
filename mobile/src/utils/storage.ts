@@ -64,12 +64,29 @@ async function loadReceiverKey(): Promise<string> {
 
   const legacy = await SecureStore.getItemAsync(KEYS.receiverSecretKey);
   const key = legacy && isValidSecretKey(legacy) ? legacy : generateSecretKey();
+  await writeReceiverKey(key);
+  return key;
+}
+
+async function writeReceiverKey(key: string): Promise<void> {
   try {
     await SecureStore.setItemAsync(KEYS.receiverSecretKey, key, SHARED_KEY_OPTIONS);
   } catch {
     // App Group yetkisi olmayan eski build: anahtar yalnızca uygulamada kalır.
     await SecureStore.setItemAsync(KEYS.receiverSecretKey, key);
   }
+}
+
+/**
+ * Yeni eşleşme anahtarı üretir; eski anahtarla eşleşmiş göndericilerin mesajları artık çözülmez.
+ * Eski sürümden kalan App Group'suz kopya da silinir ki eski anahtar hiçbir yerde kalmasın.
+ */
+export async function rotateReceiverKey(): Promise<string> {
+  await receiverKey?.catch(() => {});
+  const key = generateSecretKey();
+  await SecureStore.deleteItemAsync(KEYS.receiverSecretKey).catch(() => {});
+  await writeReceiverKey(key);
+  receiverKey = Promise.resolve(key);
   return key;
 }
 
