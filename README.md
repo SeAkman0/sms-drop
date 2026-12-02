@@ -10,8 +10,84 @@ Android telefona gelen SMS'leri (doğrulama kodları dahil) **uçtan uca şifrel
 
 ---
 
+## Android'e kurulum (APK)
+
+SMS Drop, Google Play'de değildir. Android sürümü bu deponun **[Releases](https://github.com/SeAkman0/sms-drop/releases/latest)** sayfasında APK dosyası olarak yayımlanır. APK'yı yalnızca bu sayfadan indirin; başka bir yerden gelen APK değiştirilmiş olabilir. iPhone'a APK kurulmaz.
+
+> Menü ve düğme adları Android sürümüne ve telefon markasına (Samsung, Xiaomi vb.) göre biraz farklı olabilir.
+
+### 1. APK'yı indirin
+
+1. Android telefonda tarayıcıyla [Releases](https://github.com/SeAkman0/sms-drop/releases/latest) sayfasını açın.
+2. En son sürümün altındaki **Assets** bölümünden `.apk` uzantılı dosyaya dokunun.
+3. Chrome **"Bu dosya türü cihazınıza zarar verebilir"** derse **"Yine de indir"**e dokunun. Bu uyarı yalnızca dosyanın APK olduğu için çıkar; Chrome her APK'da bunu gösterir.
+4. *(İsteğe bağlı)* Sürüm notlarında bir **SHA-256** değeri varsa, indirdiğiniz dosyanın özetini bilgisayarda `certutil -hashfile dosya.apk SHA256` (Windows) ya da `shasum -a 256 dosya.apk` (macOS/Linux) ile hesaplayıp karşılaştırın. Değerler aynıysa dosya yolda değişmemiştir.
+
+### 2. Bilinmeyen kaynaktan yüklemeye izin verin
+
+1. İndirme bildirimine ya da **Dosyalar → İndirilenler** içindeki APK'ya dokunun.
+2. **"Güvenliğiniz için telefonunuzun bu kaynaktan bilinmeyen uygulamaları yüklemesine izin verilmiyor"** uyarısı çıkarsa **Ayarlar**'a dokunun.
+3. **"Bu kaynaktan izin ver"** seçeneğini açın ve geri dönün.
+4. **Yükle**'ye dokunun.
+
+Bu izin yalnızca APK'yı açtığınız uygulama (Chrome ya da Dosyalar) için verilir. Kurulumdan sonra aynı ekrandan tekrar kapatabilirsiniz.
+
+### 3. Play Protect uyarısı
+
+#### Neden çıkıyor?
+
+Google Play Protect, Play Store dışından kurulan her uygulamayı tarar. SMS Drop'ta iki sebeple uyarı çıkar:
+
+- **Uygulama Google'ın tanıdığı bir uygulama değildir.** Play Store'da yayımlanmadığı ve az sayıda kişi tarafından kurulduğu için Google'ın elinde bu uygulama hakkında bilgi yoktur. Bu durumda Play Protect **"Bu uygulamayı tanımıyor"** der.
+- **SMS okuma izni (`RECEIVE_SMS`) ister.** SMS Drop'un tek işi gelen SMS'leri iletmek olduğu için bu izin şarttır. Ancak banka doğrulama kodlarını çalan zararlı uygulamalar da aynı izni kullanır. Bu yüzden Google, internetten (tarayıcı, mesajlaşma uygulaması, dosya yöneticisi) indirilip SMS izni isteyen uygulamalara karşı daha sert davranır. Bazı ülkelerde ve telefonlarda kurulumu tamamen engelleyebilir.
+
+Uyarı, uygulamada zararlı kod bulunduğu anlamına **gelmez**. Uygulamanın kaynağı bilinmediği ve hassas bir izin istediği için çıkar. Uygulamanın SMS'lerle ne yaptığını [kaynak koddan](#10-android-iletim-hattı) ve [hangi verilerin nerede tutulduğundan](#9-veriler-nerede-tutulur-nerede-tutulmaz) kendiniz doğrulayabilirsiniz.
+
+#### Nasıl geçilir?
+
+Telefonunuzda hangi uyarı çıktıysa ona göre ilerleyin:
+
+**a) "Play Protect bu uygulamayı tanımıyor" / "Güvenli olmayan uygulama engellendi"**
+
+1. **"Diğer ayrıntılar"** (ya da **"Ayrıntılar"**) bağlantısına dokunun.
+2. **"Yine de yükle"**ye dokunun.
+3. "Uygulama taranmak üzere gönderilsin mi?" sorulursa iki seçenek de kurulumu etkilemez. **Gönder** derseniz APK dosyası Google'a incelenmek üzere gönderilir; dosyada sizin verileriniz bulunmaz.
+
+**b) "Yine de yükle" seçeneği yok, kurulum tamamen engelleniyor**
+
+Play Protect taramasını kurulum süresince kapatın:
+
+1. **Play Store**'u açın → sağ üstteki **profil resminize** dokunun → **Play Protect**.
+2. Sağ üstteki **⚙️ (Ayarlar)** simgesine dokunun.
+3. **"Uygulamaları Play Protect ile tara"** seçeneğini kapatın.
+4. APK'yı yeniden açıp kurun.
+5. Kurulum bitince aynı ekrana dönüp taramayı **tekrar açın**. Play Protect bu uygulama için bir uyarı gösterirse **Kaldır**'ı seçmeyin.
+
+Taramayı kapatmak istemiyorsanız APK'yı bilgisayardan USB ile de kurabilirsiniz: telefonda **Geliştirici seçenekleri → USB hata ayıklama**'yı açın ve bilgisayarda `adb install dosya.apk` çalıştırın.
+
+### 4. "Kısıtlanmış ayar" uyarısı (Android 13 ve üzeri)
+
+Bazı telefonlar, internetten indirilen uygulamaların SMS izni almasını ilk seferde engeller. İzin ekranında **"Kısıtlanmış ayar"** ya da **"Güvenliğiniz için bu ayar şu anda kullanılamıyor"** yazar veya izin gri görünür. Çözmek için:
+
+1. **Ayarlar → Uygulamalar → SMS Drop**'u açın.
+2. Sağ üstteki **⋮** menüsüne dokunun → **"Kısıtlanmış ayarlara izin ver"** → telefon şifrenizi girin.
+3. SMS Drop'a dönüp izni yeniden verin.
+
+> **⋮** menüsü, izni en az bir kez vermeye çalıştıktan sonra görünür.
+
+### 5. İlk açılış
+
+Uygulamayı açın, tanıtımı ve kullanım koşullarını okuyup onaylayın, sonra **Gönderici**'yi seçin. Ardından şu adımları izleyin: kamera ve SMS izinleri → (isteğe bağlı) **Rehber İzni Ver** → **Pil Optimizasyonunu Kapat** → alıcı telefondaki QR'ı okutun.
+
+### Güncelleme
+
+Yeni sürümü aynı şekilde Releases sayfasından indirip kurun. Eski sürüm silinmeden üzerine güncellenir ve eşleşme korunur. **"Uygulama yüklenmedi"** hatası alırsanız telefonda farklı imzalı bir sürüm vardır (bkz. [Sorun giderme](#18-sorun-giderme)).
+
+---
+
 ## İçindekiler
 
+0. [Android'e kurulum (APK)](#androide-kurulum-apk)
 1. [Sistem nasıl çalışır?](#1-sistem-nasıl-çalışır)
 2. [Bileşenler](#2-bileşenler)
 3. [Tehdit modeli](#3-tehdit-modeli)
@@ -840,7 +916,7 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 | Belirti | Olası sebep | Çözüm |
 |---|---|---|
 | Android: "Uygulama yüklenmedi" | Telefonda farklı anahtarla imzalanmış eski bir sürüm var (ör. bilgisayarda `expo run:android` ile kurulmuş debug derlemesi) | Eski uygulamayı kaldırıp yeniden kurun, sonra yeniden eşleştirin |
-| Android: Play Protect kurulumu engelliyor, "Yine de yükle" yok | SMS okuma izni isteyen, internetten indirilmiş uygulamalar sert engellenebiliyor | Ayarlar'da "Play Protect" arayın → ⚙️ → "Uygulamaları Play Protect ile tara"yı kurulum süresince kapatın; ya da USB ile `adb install` kullanın |
+| Android: Play Protect kurulumu engelliyor, "Yine de yükle" yok | SMS okuma izni isteyen, internetten indirilmiş uygulamalar sert engellenebiliyor | Ayarlar'da "Play Protect" arayın → ⚙️ → "Uygulamaları Play Protect ile tara"yı kurulum süresince kapatın; ya da USB ile `adb install` kullanın (bkz. [Play Protect uyarısı](#3-play-protect-uyarısı)) |
 | Android: Release APK açılışta çöküyor | R8 kod küçültmenin yansıma ile kullanılan sınıfları silmesi (`NoSuchMethodException: WorkDatabase_Impl.<init>`) | `modules/sms-relay/android/proguard-rules.pro` bu sınıfları korur; yeni bir release kuralı gerekirse oraya eklenir |
 | Gönderici durumu: `not_configured` | Eşleşme yok ya da silinmiş | Alıcı telefondaki QR'ı yeniden okutun |
 | Gönderici durumu: `DeviceNotRegistered` | Alıcı telefonda uygulama silinmiş ya da push token değişmiş | Alıcı telefonda Eşleştir → QR'ı yeniden okutun |
@@ -860,7 +936,7 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 
 Bu depo **açık kaynak değildir**: kaynak kod yalnızca **incelenmek üzere** (source-available) yayımlanmıştır. Kodun açık olmasının tek amacı, herkesin uygulamada zararlı bir yazılım (RAT, casus yazılım, arka kapı) bulunmadığını ve sunucunun hiçbir veri saklamadığını kendisinin doğrulayabilmesidir.
 
-- **Serbest:** Kodu okumak, güvenlik incelemesi yapmak (doğrulama amacıyla geçici olarak derleyip çalıştırmak dahil), güvenlik açığı bildirmek.
+- **Serbest:** Kodu okumak, güvenlik incelemesi yapmak (doğrulama amacıyla geçici olarak derleyip çalıştırmak dahil), güvenlik açığı bildirmek; [Releases](https://github.com/SeAkman0/sms-drop/releases/latest) sayfasındaki resmî APK'yı kişisel kullanım için kurup kullanmak.
 - **Yasak:** Yazılı izin olmadan kodu kullanmak, kopyalamak, değiştirmek, başka bir projeye dahil etmek, dağıtmak veya Worker'ı bir hizmet olarak çalıştırmak.
 
 Ayrıntılar için [`LICENSE`](LICENSE) dosyasına bakın. Telif Hakkı (c) 2026 Sami Eren Akman. Tüm hakları saklıdır.
