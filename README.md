@@ -30,6 +30,7 @@ Android telefona gelen SMS'leri (doğrulama kodları dahil) **uçtan uca şifrel
 16. [Kurulum ve dağıtım](#16-kurulum-ve-dağıtım)
 17. [Testler ve kontroller](#17-testler-ve-kontroller)
 18. [Sorun giderme](#18-sorun-giderme)
+19. [Lisans](#19-lisans)
 
 ---
 
@@ -852,3 +853,14 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 | iPhone: Ana ekranda / bildirimde Expo'nun varsayılan ikonu | Kurulu derleme, `assets/icon.png` güncellenmeden önce alınmış ya da `ios/` eski kalmış | `npx expo prebuild --platform ios --clean` ile yeniden üretip derleyin; ikon değişmezse iPhone'u yeniden başlatın |
 | Xcode: `node: command not found` | Xcode, Homebrew ile kurulan Node'u bulamıyor | `echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local` |
 | TestFlight yüklemesi reddedildi (derleme numarası) | Aynı `buildNumber` daha önce yüklenmiş | `app.json` → `ios.buildNumber` değerini artırıp yeniden prebuild + Archive |
+
+---
+
+## 19. Lisans
+
+Bu depo **açık kaynak değildir**: kaynak kod yalnızca **incelenmek üzere** (source-available) yayımlanmıştır. Kodun açık olmasının tek amacı, herkesin uygulamada zararlı bir yazılım (RAT, casus yazılım, arka kapı) bulunmadığını ve sunucunun hiçbir veri saklamadığını kendisinin doğrulayabilmesidir.
+
+- **Serbest:** Kodu okumak, güvenlik incelemesi yapmak (doğrulama amacıyla geçici olarak derleyip çalıştırmak dahil), güvenlik açığı bildirmek.
+- **Yasak:** Yazılı izin olmadan kodu kullanmak, kopyalamak, değiştirmek, başka bir projeye dahil etmek, dağıtmak veya Worker'ı bir hizmet olarak çalıştırmak.
+
+Ayrıntılar için [`LICENSE`](LICENSE) dosyasına bakın. Telif Hakkı (c) 2026 Sami Eren Akman. Tüm hakları saklıdır.
