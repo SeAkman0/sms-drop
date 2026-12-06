@@ -47,6 +47,18 @@ export async function registerForPushToken(): Promise<string> {
     );
   }
 
-  const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
-  return data;
+  try {
+    const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
+    return data;
+  } catch (e) {
+    // Android'de Expo push token'ı FCM üzerinden alınır; google-services.json olmadan
+    // derlenen uygulamada Firebase başlatılmaz ve token alınamaz.
+    if (Platform.OS === 'android' && /firebase/i.test(String((e as Error)?.message ?? e))) {
+      throw new PushSetupError(
+        'Bu Android derlemesinde FCM yapılandırması yok (google-services.json). ' +
+          'Firebase yapılandırmasıyla yeniden derleyin.'
+      );
+    }
+    throw e;
+  }
 }

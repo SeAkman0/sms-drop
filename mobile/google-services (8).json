@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "590800904356",
+    "project_id": "smsdrop-6e1b8",
+    "storage_bucket": "smsdrop-6e1b8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:590800904356:android:6fa8351153858081868631",
+        "android_client_info": {
+          "package_name": "com.samieren.smsdrop"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAamoP1MCNsN7I2lke7pHIs8WK-VqjaSLQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

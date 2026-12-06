@@ -725,7 +725,7 @@ Panoya kopyalanan her şey gibi diğer uygulamalar tarafından okunabilir. Aynı
 
 - **Kullanım koşulları ve uygulamanın koruyamadığı durumlar:** [TERMS.md](TERMS.md). Uygulama ilk açılışta kısa bir tanıtımın ardından bu metni gösterir ve onay ister. Metnin sürümü (`CONSENT_VERSION`) değişirse onay bir sonraki açılışta yeniden istenir. Onay yalnızca cihazda tutulur.
 - **SIM kart iPhone'daysa SMS Drop çalışmaz.** iOS, uygulamaların gelen SMS'leri okumasına izin vermez; gönderici her zaman SIM takılı bir Android telefondur.
-- **Android alıcıda bildirim eklentisi yoktur.** Bildirimde şifre çözülmez, sabit "Yeni SMS" metni görünür; içerik uygulama açıldığında çözülüp sohbete eklenir. Android alıcının push alabilmesi için Expo projesine FCM kimlik bilgileri (`google-services.json` + EAS'e yüklenmiş FCM anahtarı) eklenmelidir.
+- **Android alıcıda bildirim eklentisi yoktur.** Bildirimde şifre çözülmez, sabit "Yeni SMS" metni görünür; içerik uygulama açıldığında çözülüp sohbete eklenir. Android alıcının push alabilmesi için Firebase (FCM) yapılandırması gerekir. Bu yapılandırma olmadan derlenen uygulama Android'de alıcı olarak QR üretemez (bkz. [Android alıcı için FCM](#android-alıcı-için-fcm-firebase)).
 - **Yalnızca yeni SMS'ler** aktarılır. Eşleşmeden önceki mesajlar aktarılmaz.
 - Şifrelenmeden önceki içeriği **2000 byte'ı aşan** çok uzun SMS'ler kısaltılır.
 - iPhone'da **bildirimler kapalıysa** eklenti çalışmaz. Bu durumda uygulama kapalıyken gelen mesajlar alınamaz.
@@ -745,6 +745,7 @@ sms-drop/
 │   └── wrangler.jsonc              #   depolama yok, log kapalı
 └── mobile/                         # Expo uygulaması (SDK 58, Expo Router)
     ├── app.json                    #   bundle ID, App Group, ikonlar, buildNumber
+    ├── app.config.js               #   varsa google-services.json'ı (FCM) derlemeye ekler
     ├── eas.json                    #   EAS derleme profilleri (development / preview / production)
     ├── .env                        #   EXPO_PUBLIC_WORKER_URL
     ├── assets/                     #   uygulama ikonu, splash, Android adaptive ikonları
@@ -806,6 +807,7 @@ Expo Go **kullanılmaz**. Native modüller nedeniyle development build ya da ba�
 |---|---|
 | Worker | Node.js, Cloudflare hesabı |
 | Android | Node.js, Expo hesabı (EAS) |
+| Android'i **alıcı** olarak kullanmak | Ek olarak ücretsiz bir **Firebase** projesi (FCM için, bkz. [Android alıcı için FCM](#android-alıcı-için-fcm-firebase)) |
 | iPhone | Mac, Xcode, CocoaPods, **ücretli Apple Developer hesabı** (push bildirimi ve App Group için zorunlu) |
 
 ### Worker
@@ -841,6 +843,32 @@ npx eas-cli@latest build --platform android --profile development   # dev client
 - Derleme bitince EAS sayfasındaki QR kodu ya da APK linkiyle telefona indirip kurun.
 - Kurulumdan sonra: **Gönderici** → kamera ve SMS izinleri → (isteğe bağlı) **Rehber İzni Ver** → **Pil Optimizasyonunu Kapat** → alıcı telefondaki QR'ı okutun.
 - Aynı EAS imzasıyla derlenen yeni bir APK, eskisinin **üzerine güncelleme** olarak kurulur; eşleşme korunur.
+
+### Android alıcı için FCM (Firebase)
+
+Android telefon yalnızca **gönderici** olarak kullanılacaksa bu adım gerekmez. Android'i **alıcı** olarak kullanmak için gereklidir: Expo push servisi Android'e bildirimi her zaman Google'ın **Firebase Cloud Messaging (FCM)** servisi üzerinden iletir. FCM yapılandırması olmadan derlenen uygulama push token alamaz. Eşleştir ekranında QR yerine *"Bu Android derlemesinde FCM yapılandırması yok (google-services.json)"* hatası görünür.
+
+Koda Firebase SDK'sı eklenmez, Firebase'de veri tutulmaz. Firebase projesi yalnızca FCM kimlik bilgileri için açılır. FCM, iPhone'daki APNs gibi yalnızca şifreli paketi taşır (bkz. [Tehdit modeli](#3-tehdit-modeli)).
+
+**Bir kez yapılacaklar:**
+
+1. **Firebase projesi:** [console.firebase.google.com](https://console.firebase.google.com) → yeni proje (Google Analytics gerekmez) → **Android uygulaması ekle**, paket adı `com.samieren.smsdrop`.
+2. **`google-services.json`:** Firebase'in verdiği dosyayı `mobile/google-services.json` olarak kaydedin. `mobile/app.config.js` dosya varsa onu derlemeye otomatik ekler, yoksa sessizce atlar (gönderici derlemesi bozulmaz). Dosya `.gitignore`'dadır, repoya girmez.
+3. **FCM V1 sunucu anahtarı:** Firebase → Project settings → **Service accounts** → *Generate new private key* ile JSON anahtarını indirin. Sonra bu anahtarı Expo'ya yükleyin: expo.dev → proje → Credentials → Android → `com.samieren.smsdrop` → **FCM V1 service account key** (alternatif: `npx eas-cli@latest credentials -p android` → Google Service Account → *Push Notifications (FCM V1)*). Bu adım olmadan token alınır ama Expo bildirimi teslim edemez. Gönderici durumunda `InvalidCredentials` görünür.
+
+**EAS bulut derlemesinde:** `google-services.json` git'te olmadığı için EAS'e ayrıca verilmelidir. Dosyayı **file** türünde bir ortam değişkeni olarak yükleyin, `app.config.js` bu değişkeni okur:
+
+```bash
+npx eas-cli@latest env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret
+```
+
+**Yerel derlemede:** `android/` klasörü dosya eklenmeden önce üretildiyse yeniden üretin, ardından derleyin:
+
+```bash
+npx expo prebuild --platform android --clean
+```
+
+FCM eklendikten sonraki ilk derlemede alıcının push token'ı değişebilir. Bu durumda gönderici telefonda QR'ı yeniden okutun.
 
 ### iPhone (Xcode + TestFlight)
 
@@ -918,6 +946,8 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 | Android: "Uygulama yüklenmedi" | Telefonda farklı anahtarla imzalanmış eski bir sürüm var (ör. bilgisayarda `expo run:android` ile kurulmuş debug derlemesi) | Eski uygulamayı kaldırıp yeniden kurun, sonra yeniden eşleştirin |
 | Android: Play Protect kurulumu engelliyor, "Yine de yükle" yok | SMS okuma izni isteyen, internetten indirilmiş uygulamalar sert engellenebiliyor | Ayarlar'da "Play Protect" arayın → ⚙️ → "Uygulamaları Play Protect ile tara"yı kurulum süresince kapatın; ya da USB ile `adb install` kullanın (bkz. [Play Protect uyarısı](#3-play-protect-uyarısı)) |
 | Android: Release APK açılışta çöküyor | R8 kod küçültmenin yansıma ile kullanılan sınıfları silmesi (`NoSuchMethodException: WorkDatabase_Impl.<init>`) | `modules/sms-relay/android/proguard-rules.pro` bu sınıfları korur; yeni bir release kuralı gerekirse oraya eklenir |
+| Android alıcı: Eşleştir ekranında "FCM yapılandırması yok (google-services.json)" | Derleme Firebase yapılandırması olmadan alınmış | [Android alıcı için FCM](#android-alıcı-için-fcm-firebase) adımlarını uygulayıp yeniden derleyin |
+| Gönderici durumu: `InvalidCredentials` (alıcı Android) | FCM V1 sunucu anahtarı Expo'ya yüklenmemiş | [Android alıcı için FCM](#android-alıcı-için-fcm-firebase) 3. adım |
 | Gönderici durumu: `not_configured` | Eşleşme yok ya da silinmiş | Alıcı telefondaki QR'ı yeniden okutun |
 | Gönderici durumu: `DeviceNotRegistered` | Alıcı telefonda uygulama silinmiş ya da push token değişmiş | Alıcı telefonda Eşleştir → QR'ı yeniden okutun |
 | Gönderici durumu: `queued` | İnternet yok ya da Expo'ya geçici olarak ulaşılamıyor | Bağlantı gelince otomatik denenir (en fazla 8 kez) |

@@ -34,6 +34,8 @@ mobile/modules/*/ios/build/
 *.pem
 *.mobileprovision
 credentials.json
+google-services.json
+GoogleService-Info.plist
 
 # ─── Derleme çıktıları ───────────────────────────────────────
 *.apk
