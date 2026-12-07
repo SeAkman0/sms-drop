@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { Button, Card, Screen, text } from '../components/ui';
@@ -84,6 +84,7 @@ export default function PairingScreen() {
                 value={JSON.stringify({
                   expoPushToken: setup.expoPushToken,
                   secretKey: setup.secretKey,
+                  platform: Platform.OS,
                 })}
                 size={240}
                 backgroundColor="#FFFFFF"

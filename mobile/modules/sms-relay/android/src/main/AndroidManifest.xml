@@ -16,5 +16,15 @@
         <action android:name="android.provider.Telephony.SMS_RECEIVED" />
       </intent-filter>
     </receiver>
+
+    <!-- Alıcı rolü: push'u cihazda çözüp bildirimde gösterir. expo-notifications'ın servisi
+         -1 öncelikli; FCM en yüksek öncelikli servisi seçtiği için bu servis onun yerine geçer. -->
+    <service
+      android:name="expo.modules.smsrelay.RelayMessagingService"
+      android:exported="false">
+      <intent-filter android:priority="1">
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
   </application>
 </manifest>

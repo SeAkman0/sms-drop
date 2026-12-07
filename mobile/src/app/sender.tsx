@@ -28,7 +28,12 @@ const STATUS_POLL_MS = 5000;
 /** Eşleşmeyi native SMS iletim servisine aktarır; uygulama kapalıyken o kullanır. */
 function configureRelay(pairing: Pairing) {
   if (SmsRelay && WORKER_URL) {
-    SmsRelay.configure(WORKER_URL, pairing.expoPushToken, pairing.secretKey);
+    SmsRelay.configure(
+      WORKER_URL,
+      pairing.expoPushToken,
+      pairing.secretKey,
+      pairing.platform === 'android'
+    );
   }
 }
 

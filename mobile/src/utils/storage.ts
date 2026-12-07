@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import SmsRelay from '../../modules/sms-relay';
 import { APP_GROUP } from '../config';
 import { CONSENT_VERSION } from '../legal/consent';
 import { generateSecretKey, isValidSecretKey } from './crypto';
@@ -17,6 +18,8 @@ export type Consent = {
 export type Pairing = {
   expoPushToken: string;
   secretKey: string;
+  /** Alıcının platformu; eski QR kodlarında yoktur (iOS gibi davranılır). */
+  platform?: 'android' | 'ios';
 };
 
 const KEYS = {
@@ -90,7 +93,10 @@ async function loadReceiverKey(): Promise<string> {
   const shared = await SecureStore.getItemAsync(KEYS.receiverSecretKey, SHARED_KEY_OPTIONS).catch(
     () => null
   );
-  if (shared && isValidSecretKey(shared)) return shared;
+  if (shared && isValidSecretKey(shared)) {
+    syncNativeReceiverKey(shared);
+    return shared;
+  }
 
   const legacy = await SecureStore.getItemAsync(KEYS.receiverSecretKey);
   const key = legacy && isValidSecretKey(legacy) ? legacy : generateSecretKey();
@@ -98,7 +104,20 @@ async function loadReceiverKey(): Promise<string> {
   return key;
 }
 
+/**
+ * Android: uygulama kapalıyken gelen push'u çözen native servis (RelayMessagingService) anahtarı
+ * kendi Keystore korumalı alanından okur; iOS'taki App Group Keychain kopyasının karşılığı.
+ */
+function syncNativeReceiverKey(key: string) {
+  try {
+    SmsRelay?.setReceiverKey(key);
+  } catch {
+    // Bildirim içeriği gösterilemez ama mesaj uygulamada yine çözülür.
+  }
+}
+
 async function writeReceiverKey(key: string): Promise<void> {
+  syncNativeReceiverKey(key);
   try {
     await SecureStore.setItemAsync(KEYS.receiverSecretKey, key, SHARED_KEY_OPTIONS);
   } catch {
@@ -145,7 +164,9 @@ export function parsePairing(raw: string): Pairing | null {
       PUSH_TOKEN_RE.test(value.expoPushToken) &&
       isValidSecretKey(value.secretKey)
     ) {
-      return { expoPushToken: value.expoPushToken, secretKey: value.secretKey };
+      const platform =
+        value.platform === 'android' || value.platform === 'ios' ? value.platform : undefined;
+      return { expoPushToken: value.expoPushToken, secretKey: value.secretKey, platform };
     }
   } catch {
     // Geçersiz JSON: eşleşme verisi değil.

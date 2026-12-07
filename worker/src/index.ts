@@ -113,12 +113,15 @@ async function handleRelay(request: Request, env: Env): Promise<Response> {
     return json({ error: "invalid_json" }, 400);
   }
 
-  const { expoPushToken, encryptedPayload, iv } = parsed as Record<string, unknown>;
+  const { expoPushToken, encryptedPayload, iv, dataOnly } = parsed as Record<string, unknown>;
 
   if (typeof expoPushToken !== "string" || !TOKEN_RE.test(expoPushToken)) {
     return json({ error: "invalid_token" }, 400);
   }
   if (!isNonEmptyString(encryptedPayload) || !isNonEmptyString(iv)) {
+    return json({ error: "invalid_payload" }, 400);
+  }
+  if (dataOnly !== undefined && typeof dataOnly !== "boolean") {
     return json({ error: "invalid_payload" }, 400);
   }
 
@@ -140,17 +143,27 @@ async function handleRelay(request: Request, env: Env): Promise<Response> {
     upstream = await fetch(EXPO_PUSH_URL, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        to: expoPushToken,
-        sound: "default",
-        priority: "high",
-        // iOS Notification Service Extension şifreyi cihazda çözüp başlık/metni değiştirir;
-        // bu metinler yalnızca çözme başarısız olursa görünür.
-        mutableContent: true,
-        title: "Yeni SMS",
-        body: "Görüntülemek için dokun",
-        data: { encryptedPayload, iv },
-      }),
+      body: JSON.stringify(
+        dataOnly
+          ? {
+              // Alıcı Android: başlıksız push FCM'de data mesajı olarak gider; uygulama kapalıyken
+              // de alıcıdaki servis çalışır, şifreyi çözüp bildirimi kendisi gösterir.
+              to: expoPushToken,
+              priority: "high",
+              data: { encryptedPayload, iv },
+            }
+          : {
+              to: expoPushToken,
+              sound: "default",
+              priority: "high",
+              // iOS Notification Service Extension şifreyi cihazda çözüp başlık/metni değiştirir;
+              // bu metinler yalnızca çözme başarısız olursa görünür.
+              mutableContent: true,
+              title: "Yeni SMS",
+              body: "Görüntülemek için dokun",
+              data: { encryptedPayload, iv },
+            }
+      ),
     });
   } catch {
     return json({ error: "upstream_error" }, 502);

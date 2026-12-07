@@ -17,12 +17,16 @@ class SmsRelayModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SmsRelay")
 
-    Function("configure") { workerUrl: String, expoPushToken: String, secretKey: String ->
-      val key = runCatching { Base64.decode(secretKey, Base64.NO_WRAP) }.getOrNull()
-      if (key == null || key.size != 32) {
-        throw CodedException("ERR_INVALID_KEY", "Anahtar 32 byte olmalı", null)
-      }
-      SecureConfig.save(context, RelayConfig(workerUrl, expoPushToken, key))
+    Function("configure") { workerUrl: String, expoPushToken: String, secretKey: String, dataOnly: Boolean ->
+      SecureConfig.save(context, RelayConfig(workerUrl, expoPushToken, decodeKey(secretKey), dataOnly))
+    }
+
+    Function("setReceiverKey") { secretKey: String ->
+      SecureConfig.saveReceiverKey(context, decodeKey(secretKey))
+    }
+
+    Function("clearReceiverKey") {
+      SecureConfig.clearReceiverKey(context)
     }
 
     Function("clear") {
@@ -49,5 +53,13 @@ class SmsRelayModule : Module() {
         SmsRelay.relay(context, IncomingSms(from, body, System.currentTimeMillis()), allowDirect = true)
       }
     }
+  }
+
+  private fun decodeKey(secretKey: String): ByteArray {
+    val key = runCatching { Base64.decode(secretKey, Base64.NO_WRAP) }.getOrNull()
+    if (key == null || key.size != 32) {
+      throw CodedException("ERR_INVALID_KEY", "Anahtar 32 byte olmalı", null)
+    }
+    return key
   }
 }

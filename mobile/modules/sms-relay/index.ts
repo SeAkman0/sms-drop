@@ -11,8 +11,12 @@ export type RelayStatus = {
 };
 
 type SmsRelayNativeModule = {
-  configure(workerUrl: string, expoPushToken: string, secretKey: string): void;
+  /** [dataOnly]: alıcı Android; push başlıksız gider, alıcı cihaz çözüp bildirimde gösterir. */
+  configure(workerUrl: string, expoPushToken: string, secretKey: string, dataOnly: boolean): void;
   clear(): void;
+  /** Alıcı anahtarının native kopyası: uygulama kapalıyken gelen push bununla çözülür. */
+  setReceiverKey(secretKey: string): void;
+  clearReceiverKey(): void;
   isConfigured(): boolean;
   /** İletim uyarıları için: bildirim izni verilmiş ve ayarlardan kapatılmamış mı? */
   areNotificationsEnabled(): boolean;

@@ -142,7 +142,7 @@ Adım adım:
 3. **Worker'a gönderilir.** Telefondan çıkan tek şey `push token + şifreli veri + IV`'dir. İnternet yoksa şifreli paket kuyruğa alınır ve bağlantı gelince gönderilir.
 4. **Worker iletir.** Biçimi doğrular ve paketi Expo Push API'ye aktarır. Hiçbir şey kaydetmez.
 5. **Expo → Apple / Google → alıcı telefon.** Bildirim alıcı telefona ulaşır (iPhone'a APNs, Android'e FCM üzerinden).
-6. **Alıcı telefon bildirimi çözer.** iPhone'da bildirim ekrana gelmeden önce iOS, bizim **Notification Service Extension**'ımızı çalıştırır. Extension anahtarı Keychain'den okur, şifreyi çözer, başlığı gönderen, metni SMS içeriği yapar.
+6. **Alıcı telefon bildirimi çözer.** iPhone'da bildirim ekrana gelmeden önce iOS, bizim **Notification Service Extension**'ımızı çalıştırır. Extension anahtarı Keychain'den okur, şifreyi çözer, başlığı gönderen, metni SMS içeriği yapar. Alıcı Android ise aynı işi `RelayMessagingService` ile yapar (bkz. [Android alıcıda](#android-alıcıda)).
 7. **Sohbetlere eklenir.** Extension, şifreli paketin bir kopyasını uygulamayla paylaşılan klasöre (App Group) bırakır. Uygulama açıldığında bu paketleri çözer, göndericiye göre sohbetlere ekler ve paketleri siler.
 
 ---
@@ -154,6 +154,7 @@ Adım adım:
 | Gönderici uygulaması | Expo (React Native) + Kotlin native modül | SMS yakalama, şifreleme, iletim, yeniden deneme | `mobile/modules/sms-relay` |
 | Alıcı uygulaması | Expo (React Native) | Eşleştirme QR'ı, sohbetler, şifreli arşiv | `mobile/src` |
 | Bildirim eklentisi | Swift, `CryptoKit` | Push'u bildirim gösterilmeden önce çözmek | `mobile/targets/notification-service` |
+| Android bildirim çözücü | Kotlin, `javax.crypto` | Alıcı Android'de aynı işi yapmak | `mobile/modules/sms-relay` (`RelayMessagingService.kt`) |
 | Röle sunucusu | Cloudflare Worker (TypeScript) | Doğrulayıp Expo Push'a aktarmak | `worker/src/index.ts` |
 | Push altyapısı | Expo Push Service + Apple APNs / Google FCM | Alıcı telefona teslim | (dış servis) |
 
@@ -169,7 +170,7 @@ Tek bir Expo uygulaması iki rolü de içerir. İlk açılışta rol seçilir: *
 |---|---|---|
 | Ağı dinleyen biri (Wi-Fi, operatör) | TLS ile korunan trafiğin varlığı | İçeriği, göndereni okuyamaz |
 | Cloudflare / Worker | Push token, şifreli veri, IV, istek zamanı | Çözemez, değiştiremez, sahte mesaj üretemez |
-| Expo Push Service | Push token, şifreli veri, sabit "Yeni SMS" metni | Çözemez, değiştiremez |
+| Expo Push Service | Push token, şifreli veri, sabit "Yeni SMS" metni (alıcı Android'de metin de yok) | Çözemez, değiştiremez |
 | Apple APNs | Cihaz token'ı, şifreli veri, zaman | Çözemez, değiştiremez |
 | Push token'ı ele geçiren biri | — | Alıcı telefona **çözülebilir** bildirim gönderemez; gönderdikleri reddedilir |
 
@@ -232,8 +233,9 @@ Eşleştirme, iki telefonun aynı gizli anahtarı **internet kullanmadan** payla
    - Bildirim izni ister ve Expo'dan **push token** alır (`ExponentPushToken[…]`).
 2. Alıcı telefon ekranda şu JSON'u içeren bir **QR kod** gösterir (hata düzeltme seviyesi `M`):
    ```json
-   { "expoPushToken": "ExponentPushToken[...]", "secretKey": "<Base64, 32 byte>" }
+   { "expoPushToken": "ExponentPushToken[...]", "secretKey": "<Base64, 32 byte>", "platform": "ios" | "android" }
    ```
+   `platform`, göndericinin push'u nasıl isteyeceğini belirler (bkz. [`POST /relay`](#post-relay)). Bu alan olmayan eski QR'lar `ios` gibi işlenir.
 3. Android **Gönderici** ekranında QR'ı **kamerayla** okur ve doğrular:
    - Token `^ExponentPushToken\[[^\]]+\]$` biçiminde olmalı.
    - Anahtar Base64 çözüldüğünde tam 32 byte olmalı.
@@ -377,6 +379,16 @@ flowchart TD
 4. Son 16 byte tag, geri kalanı şifreli metindir. `AES.GCM.open` tag'i doğrulayamazsa mesaj **reddedilir**.
 5. Çıkan JSON `v: 2` ise metin `body` olur. Pakette `name` varsa başlık kişi adı, alt başlık numara (`from`); yoksa başlık `from` olur. Bildirimler, Bildirim Merkezi'nde numaraya göre gruplanır.
 6. iOS eklentiye kısa bir süre tanır. Süre dolarsa (`serviceExtensionTimeWillExpire`) o ana kadarki içerik gösterilir.
+
+### Android alıcıda
+
+Android'de bildirim eklentisi yoktur. Onun yerine `modules/sms-relay` içindeki `RelayMessagingService` aynı işi yapar:
+
+1. Eşleştirme QR'ında `platform: "android"` olduğu için gönderici Worker'a `dataOnly: true` gönderir. Push başlıksız gider, FCM onu **data mesajı** olarak teslim eder. Başlıklı push'u Android, uygulama arka plandayken kodumuzu çalıştırmadan kendisi gösterirdi.
+2. Data mesajı uygulama kapalıyken de FCM servisini uyandırır. `RelayMessagingService`, expo-notifications'ın servisini genişletir ve manifest'te ondan yüksek öncelikle kayıtlıdır.
+3. Anahtar, native modülün Keystore korumalı deposundan (`SecureConfig`, `receiverKey`) okunur. Uygulama, alıcı anahtarını her açılışta ve anahtar yenilendiğinde oraya da yazar (iOS'taki App Group Keychain kopyasının karşılığı).
+4. Çözme, başlık/alt satır/metin kuralları ve "Çözülemeyen mesaj" yedeği iOS eklentisiyle aynıdır. Bildirim "Doğrulama Kodları" (`default`) kanalında gösterilir.
+5. Bildirimin `data` alanı (şifreli paket) korunur. Bildirime dokununca sohbetin açılması ve mesajın arşive alınması iOS'taki gibi uygulamada yapılır.
 
 ```swift
 let combined = Data(base64Encoded: encryptedPayload)!          // ciphertext ‖ tag
@@ -557,9 +569,12 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 {
   "expoPushToken": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]",
   "encryptedPayload": "<Base64>",
-  "iv": "<Base64>"
+  "iv": "<Base64>",
+  "dataOnly": true
 }
 ```
+
+`dataOnly` isteğe bağlıdır ve yalnızca alıcı Android olduğunda `true` gönderilir (bkz. [Android alıcıda](#android-alıcıda)).
 
 **Doğrulama sırası:**
 
@@ -567,7 +582,7 @@ Worker yalnızca bir **posta kutusu** görevi görür: Şifreli zarfı alır, ad
 2. `Content-Length` başlığı ya da gerçek gövde 4096 byte'tan büyükse → `413 payload_too_large`
 3. Geçerli bir JSON nesnesi değilse → `400 invalid_json`
 4. `expoPushToken`, `ExponentPushToken[…]` biçiminde değilse → `400 invalid_token`
-5. `encryptedPayload` veya `iv` boş/eksikse → `400 invalid_payload`
+5. `encryptedPayload` veya `iv` boş/eksikse ya da `dataOnly` varsa ve boolean değilse → `400 invalid_payload`
 6. Bu push token'a giden bildirimler dakikadaki sınırı aştıysa → `429 rate_limited`
 
 ### Hız sınırı
@@ -602,6 +617,7 @@ Worker herkese açık olduğu için iki sınır uygulanır (`worker/wrangler.jso
 
 - `mutableContent: true`, iOS'un bildirimi göstermeden önce eklentimizi çalıştırmasını sağlar.
 - `title` ve `body` **sabit, içerik taşımayan** yedek metinlerdir. Yalnızca eklenti herhangi bir nedenle çözemezse görünür.
+- `dataOnly: true` geldiğinde yalnızca `to`, `priority: "high"` ve `data` gönderilir. Başlıksız push, alıcı Android'de uygulama kapalıyken de `RelayMessagingService`'i çalıştırır.
 
 **Yanıtlar:**
 
@@ -711,7 +727,7 @@ QR kod anahtarı içerdiği için o kişi sahte mesaj üretebilir. Ayrıca şifr
 Anahtar ve mesaj arşivi iOS Keychain ile Data Protection'ın koruması altındadır. Telefonun kilidini açamayan biri bunlara erişemez. Anahtar `THIS_DEVICE_ONLY` olarak saklandığı için yedeklerden başka bir cihaza geri yüklenemez.
 
 **Kilit ekranında SMS görünüyor, bu güvenli mi?**
-Bildirim telefonda çözüldükten sonra iOS tarafından gösterilir. Kilit ekranında görünmesini istemiyorsanız: **Ayarlar → Bildirimler → Önizlemeleri Göster → "Kilit Açıkken"**.
+Bildirim telefonda çözüldükten sonra iOS tarafından gösterilir. Kilit ekranında görünmesini istemiyorsanız: **Ayarlar → Bildirimler → Önizlemeleri Göster → "Kilit Açıkken"**. Alıcı Android'de de içerik varsayılan olarak kilit ekranında görünür; gizlemek için Android'in bildirim ayarlarında kilit ekranında "hassas içeriği gizle" seçeneğini açın (menü adı üreticiye göre değişir).
 
 **Uygulamayı silersem ne olur?**
 Mesaj arşivi silinir. iOS'ta Keychain kayıtları uygulama silindikten sonra da kalabilir. Yeniden kurduğunuzda aynı anahtar geri gelebilir.
@@ -725,7 +741,7 @@ Panoya kopyalanan her şey gibi diğer uygulamalar tarafından okunabilir. Aynı
 
 - **Kullanım koşulları ve uygulamanın koruyamadığı durumlar:** [TERMS.md](TERMS.md). Uygulama ilk açılışta kısa bir tanıtımın ardından bu metni gösterir ve onay ister. Metnin sürümü (`CONSENT_VERSION`) değişirse onay bir sonraki açılışta yeniden istenir. Onay yalnızca cihazda tutulur.
 - **SIM kart iPhone'daysa SMS Drop çalışmaz.** iOS, uygulamaların gelen SMS'leri okumasına izin vermez; gönderici her zaman SIM takılı bir Android telefondur.
-- **Android alıcıda bildirim eklentisi yoktur.** Bildirimde şifre çözülmez, sabit "Yeni SMS" metni görünür; içerik uygulama açıldığında çözülüp sohbete eklenir. Android alıcının push alabilmesi için Firebase (FCM) yapılandırması gerekir. Bu yapılandırma olmadan derlenen uygulama Android'de alıcı olarak QR üretemez (bkz. [Android alıcı için FCM](#android-alıcı-için-fcm-firebase)).
+- **Android alıcıda bildirim içeriği**, gönderici bu sürümün QR'ıyla eşleştiyse görünür (bkz. [Android alıcıda](#android-alıcıda)). Eski QR'la eşleşmiş göndericide sabit "Yeni SMS" metni görünür; QR'ı yeniden okutmak yeter. Android alıcının push alabilmesi için Firebase (FCM) yapılandırması gerekir. Bu yapılandırma olmadan derlenen uygulama Android'de alıcı olarak QR üretemez (bkz. [Android alıcı için FCM](#android-alıcı-için-fcm-firebase)).
 - **Yalnızca yeni SMS'ler** aktarılır. Eşleşmeden önceki mesajlar aktarılmaz.
 - Şifrelenmeden önceki içeriği **2000 byte'ı aşan** çok uzun SMS'ler kısaltılır.
 - iPhone'da **bildirimler kapalıysa** eklenti çalışmaz. Bu durumda uygulama kapalıyken gelen mesajlar alınamaz.
@@ -786,6 +802,7 @@ sms-drop/
     │           ├── Relay.kt        #     payload, şifreleme, HTTP, durum
     │           ├── RelayAlerts.kt  #     hız sınırı / iletilemedi bildirimleri
     │           ├── RelayWorker.kt  #     WorkManager yeniden deneme
+    │           ├── RelayMessagingService.kt # alıcı Android: push'u çözüp bildirimde gösterme
     │           ├── SecureConfig.kt #     Keystore ile şifreli yapılandırma
     │           └── SmsRelayModule.kt #   JS köprüsü
     └── targets/notification-service/  # iOS Notification Service Extension (Swift)
@@ -948,6 +965,8 @@ Gönderici ekranındaki **"Test SMS Gönder"** butonu da gerçek SMS ile aynı y
 | Android: Release APK açılışta çöküyor | R8 kod küçültmenin yansıma ile kullanılan sınıfları silmesi (`NoSuchMethodException: WorkDatabase_Impl.<init>`) | `modules/sms-relay/android/proguard-rules.pro` bu sınıfları korur; yeni bir release kuralı gerekirse oraya eklenir |
 | Android alıcı: Eşleştir ekranında "FCM yapılandırması yok (google-services.json)" | Derleme Firebase yapılandırması olmadan alınmış | [Android alıcı için FCM](#android-alıcı-için-fcm-firebase) adımlarını uygulayıp yeniden derleyin |
 | Gönderici durumu: `InvalidCredentials` (alıcı Android) | FCM V1 sunucu anahtarı Expo'ya yüklenmemiş | [Android alıcı için FCM](#android-alıcı-için-fcm-firebase) 3. adım |
+| Android alıcı: Bildirimde "Yeni SMS / Görüntülemek için dokun" görünüyor | Gönderici, `platform` alanı olmayan eski bir QR'la eşleşmiş ya da Worker eski sürüm | Gönderici telefonda eşleşmeyi sıfırlayıp alıcıdaki güncel QR'ı okutun; Worker'ı yeniden dağıtın |
+| Android alıcı: "Çözülemeyen mesaj" görünüyor | Alıcıda anahtar yenilenmiş ve gönderici eski QR'la eşleşmiş ya da alıcı uygulama güncellendikten sonra hiç açılmamış (anahtar henüz native depoya kopyalanmamış) | Alıcı uygulamayı bir kez açın; sürüyorsa göndericide eşleşmeyi sıfırlayıp güncel QR'ı okutun |
 | Gönderici durumu: `not_configured` | Eşleşme yok ya da silinmiş | Alıcı telefondaki QR'ı yeniden okutun |
 | Gönderici durumu: `DeviceNotRegistered` | Alıcı telefonda uygulama silinmiş ya da push token değişmiş | Alıcı telefonda Eşleştir → QR'ı yeniden okutun |
 | Gönderici durumu: `queued` | İnternet yok ya da Expo'ya geçici olarak ulaşılamıyor | Bağlantı gelince otomatik denenir (en fazla 8 kez) |

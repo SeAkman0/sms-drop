@@ -137,6 +137,19 @@ internal object RelayCrypto {
     return Base64.encodeToString(ciphertext, Base64.NO_WRAP) to
       Base64.encodeToString(iv, Base64.NO_WRAP)
   }
+
+  /** Anahtar yanlışsa veya veri bozuksa null. */
+  fun decrypt(encryptedPayload: String, iv: String, key: ByteArray): String? = try {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(
+      Cipher.DECRYPT_MODE,
+      SecretKeySpec(key, "AES"),
+      GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))
+    )
+    String(cipher.doFinal(Base64.decode(encryptedPayload, Base64.NO_WRAP)), Charsets.UTF_8)
+  } catch (e: Exception) {
+    null
+  }
 }
 
 internal sealed class SendResult {
@@ -226,6 +239,7 @@ internal object SmsRelay {
       .put("expoPushToken", config.expoPushToken)
       .put("encryptedPayload", encryptedPayload)
       .put("iv", iv)
+      .apply { if (config.dataOnly) put("dataOnly", true) }
       .toString()
 
     if (!allowDirect) {

@@ -15,7 +15,26 @@ android {
   }
 }
 
+// RelayMessagingService, expo-notifications'ın FCM servisini genişletir. Uygulama bu kütüphaneleri
+// zaten içerdiği için yalnızca derleme sırasında gerekir. expo-notifications önceden derlenmiş AAR
+// (node_modules/expo-notifications/local-maven-repo) ya da kaynaktan derleniyorsa Gradle projesidir.
+def expoNotificationsProject = rootProject.findProject(':expo-notifications')
+def expoNotificationsVersion = {
+  def packageJson = providers.exec {
+    workingDir(projectDir)
+    commandLine("node", "--print", "require.resolve('expo-notifications/package.json')")
+  }.standardOutput.asText.get().trim()
+  new groovy.json.JsonSlurper().parse(new File(packageJson)).version
+}
+
 dependencies {
   implementation "androidx.work:work-runtime-ktx:2.10.1"
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+  if (expoNotificationsProject != null) {
+    compileOnly expoNotificationsProject
+  } else {
+    compileOnly "host.exp.exponent:expo.modules.notifications:${expoNotificationsVersion()}"
+  }
+  // expo-notifications'ın kullandığı sürüm (node_modules/expo-notifications/android/build.gradle).
+  compileOnly "com.google.firebase:firebase-messaging:25.0.1"
 }
